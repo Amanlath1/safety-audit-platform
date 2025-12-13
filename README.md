@@ -70,13 +70,20 @@ CREATE TABLE users (
 CREATE TABLE audits (
     audit_id SERIAL PRIMARY KEY,
     site_name VARCHAR(100) NOT NULL,
-    assigned_auditor_id INT REFERENCES users(user_id),
     assigned_qe_id INT REFERENCES users(user_id),
     status VARCHAR(20) DEFAULT 'Pending', -- Pending, In-Progress, Under Review, Completed
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 3. Checklist Rules (Imported from CSV per audit)
+-- 3. Audit Auditors (Junction Table for Many-to-Many Relationship)
+-- Allows multiple auditors to work on the same audit
+CREATE TABLE audit_auditors (
+    audit_id INT REFERENCES audits(audit_id) ON DELETE CASCADE,
+    user_id INT REFERENCES users(user_id) ON DELETE CASCADE,
+    PRIMARY KEY (audit_id, user_id)
+);
+
+-- 4. Checklist Rules (Imported from CSV per audit)
 CREATE TABLE audit_checklist_rules (
     rule_id SERIAL PRIMARY KEY,
     audit_id INT REFERENCES audits(audit_id) ON DELETE CASCADE,
@@ -86,7 +93,7 @@ CREATE TABLE audit_checklist_rules (
     applicable_standards TEXT
 );
 
--- 4. Observations (The Findings)
+-- 5. Observations (The Findings)
 CREATE TABLE observations (
     obs_id SERIAL PRIMARY KEY,
     audit_id INT REFERENCES audits(audit_id) ON DELETE CASCADE,
@@ -97,7 +104,7 @@ CREATE TABLE observations (
     UNIQUE(audit_id, rule_id)
 );
 
--- 5. Photos (Multi-Image Gallery)
+-- 6. Photos (Multi-Image Gallery)
 CREATE TABLE observation_photos (
     photo_id SERIAL PRIMARY KEY,
     obs_id INT REFERENCES observations(obs_id) ON DELETE CASCADE,
