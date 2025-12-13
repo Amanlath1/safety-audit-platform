@@ -1,7 +1,7 @@
-// 1. Core Imports (Declare 'path' ONCE here)
+// 1. Core Imports
 const path = require('path');
 
-// 2. Load Environment Variables (Using explicit path)
+// 2. Load Environment Variables
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const express = require('express');
@@ -129,17 +129,35 @@ app.get('/api/auditors', async (req, res) => {
   } catch (e) { res.status(500).json({error: "DB Error"}); }
 });
 
+// --- UPDATED: POST AUDIT (Supports Multiple Auditors) ---
 app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
   const client = await pool.connect();
   try {
     if (!req.file) return res.status(400).json({ error: "No CSV" });
+    
+    // Parse the JSON string array of IDs
+    const auditorIds = JSON.parse(req.body.assigned_auditor_ids || '[]');
+
     await client.query('BEGIN');
+    
+    // 1. Create Audit Record (No single auditor ID anymore)
     const auditRes = await client.query(
-      `INSERT INTO audits (site_name, assigned_auditor_id, status) VALUES ($1, $2, 'Pending') RETURNING audit_id`,
-      [req.body.site_name, req.body.assigned_auditor_id]
+      `INSERT INTO audits (site_name, status) VALUES ($1, 'Pending') RETURNING audit_id`,
+      [req.body.site_name]
     );
     const auditId = auditRes.rows[0].audit_id;
     
+    // 2. Assign Multiple Auditors to Junction Table
+    if (auditorIds.length > 0) {
+      for (const userId of auditorIds) {
+        await client.query(
+          `INSERT INTO audit_auditors (audit_id, user_id) VALUES ($1, $2)`,
+          [auditId, userId]
+        );
+      }
+    }
+    
+    // 3. Process CSV Rows
     const streamBuffer = new stream.PassThrough();
     streamBuffer.end(req.file.buffer);
     const rows = [];
@@ -154,15 +172,24 @@ app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
       await client.query('COMMIT');
       res.json({ message: 'Created', audit_id: auditId });
     });
-  } catch (err) { await client.query('ROLLBACK'); res.status(500).json({ error: 'Fail' }); } 
+  } catch (err) { 
+    console.error(err);
+    await client.query('ROLLBACK'); 
+    res.status(500).json({ error: 'Fail' }); 
+  } 
   finally { client.release(); }
 });
 
+// --- UPDATED: GET TASKS (Joins audit_auditors) ---
 app.get('/api/auditor/:user_id/tasks', async (req, res) => {
   const result = await pool.query(`
     SELECT a.audit_id, a.site_name, a.status, COUNT(r.rule_id) as total_rules
-    FROM audits a LEFT JOIN audit_checklist_rules r ON a.audit_id = r.audit_id
-    WHERE a.assigned_auditor_id = $1 GROUP BY a.audit_id ORDER BY a.created_at DESC`, [req.params.user_id]);
+    FROM audits a 
+    JOIN audit_auditors aa ON a.audit_id = aa.audit_id
+    LEFT JOIN audit_checklist_rules r ON a.audit_id = r.audit_id
+    WHERE aa.user_id = $1 
+    GROUP BY a.audit_id, a.site_name, a.status 
+    ORDER BY a.created_at DESC`, [req.params.user_id]);
   res.json(result.rows);
 });
 
@@ -225,18 +252,27 @@ app.post('/api/login', async (req, res) => {
   } catch (e) { res.status(500).json({error: "Login Error"}); }
 });
 
+// --- UPDATED: GET ALL AUDITS (Aggregates multiple auditor names) ---
 app.get('/api/admin/audits', async (req, res) => {
   const result = await pool.query(`
-    SELECT a.audit_id, a.site_name, a.status, a.created_at, u1.username as auditor_name, u2.username as qe_name,
-      COUNT(DISTINCT r.rule_id) as total_points, COUNT(DISTINCT o.rule_id) as completed_points 
+    SELECT a.audit_id, a.site_name, a.status, a.created_at, 
+      string_agg(DISTINCT u1.username, ', ') as auditor_name, 
+      u2.username as qe_name,
+      COUNT(DISTINCT r.rule_id) as total_points, 
+      COUNT(DISTINCT o.rule_id) as completed_points 
     FROM audits a
-    LEFT JOIN users u1 ON a.assigned_auditor_id = u1.user_id
+    LEFT JOIN audit_auditors aa ON a.audit_id = aa.audit_id
+    LEFT JOIN users u1 ON aa.user_id = u1.user_id
     LEFT JOIN users u2 ON a.assigned_qe_id = u2.user_id
     LEFT JOIN audit_checklist_rules r ON a.audit_id = r.audit_id
     LEFT JOIN observations o ON a.audit_id = o.audit_id
-    GROUP BY a.audit_id, a.site_name, a.status, a.created_at, u1.username, u2.username
+    GROUP BY a.audit_id, a.site_name, a.status, a.created_at, u2.username
     ORDER BY a.created_at DESC`);
-  const audits = result.rows.map(r => ({ ...r, progress_percent: r.total_points > 0 ? Math.round((r.completed_points / r.total_points) * 100) : 0 }));
+    
+  const audits = result.rows.map(r => ({ 
+    ...r, 
+    progress_percent: r.total_points > 0 ? Math.round((r.completed_points / r.total_points) * 100) : 0 
+  }));
   res.json(audits);
 });
 
