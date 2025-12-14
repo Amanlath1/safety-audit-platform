@@ -67,6 +67,7 @@ CREATE TABLE users (
 );
 
 -- 2. Audits Table (The Inspection Header)
+-- NOTE: Removed 'assigned_auditor_id' to support multiple auditors
 CREATE TABLE audits (
     audit_id SERIAL PRIMARY KEY,
     site_name VARCHAR(100) NOT NULL,
@@ -75,8 +76,8 @@ CREATE TABLE audits (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 3. Audit Auditors (Junction Table for Many-to-Many Relationship)
--- Allows multiple auditors to work on the same audit
+-- 3. Audit-Auditor Junction Table (NEW: Multiple Auditors)
+-- Links one audit to multiple auditors
 CREATE TABLE audit_auditors (
     audit_id INT REFERENCES audits(audit_id) ON DELETE CASCADE,
     user_id INT REFERENCES users(user_id) ON DELETE CASCADE,
@@ -99,7 +100,10 @@ CREATE TABLE observations (
     audit_id INT REFERENCES audits(audit_id) ON DELETE CASCADE,
     rule_id INT REFERENCES audit_checklist_rules(rule_id),
     visual_observation TEXT,
-    risk_category VARCHAR(20), -- Desirable, Non-Critical, Critical
+    
+    -- UPDATED: Added 'Ultra-Critical' to the allowed values
+    risk_category VARCHAR(20) CHECK (risk_category IN ('Desirable', 'Non-Critical', 'Critical', 'Ultra-Critical')),
+    
     ai_analysis_json JSONB,    -- AI Validation Data
     UNIQUE(audit_id, rule_id)
 );
