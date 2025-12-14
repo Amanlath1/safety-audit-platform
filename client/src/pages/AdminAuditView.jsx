@@ -103,7 +103,7 @@ export default function AdminAuditView() {
                 <th className="px-6 py-4 w-1/4 bg-blue-50/50">
                   <div className="flex items-center gap-1 text-blue-700"><Bot size={14}/> AI Assessment</div>
                 </th>
-                <th className="px-6 py-4 w-1/3">Evidence Gallery</th> {/* Increased width for gallery */}
+                <th className="px-6 py-4 w-1/3">Evidence Gallery</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -120,7 +120,9 @@ export default function AdminAuditView() {
                     </td>
 
                     <td className="px-6 py-4">
+                      {/* --- UPDATED: RISK BADGE (Includes Ultra-Critical Purple) --- */}
                       <span className={`px-2 py-1 rounded text-xs font-bold border ${
+                        item.risk_category === 'Ultra-Critical' ? 'bg-purple-100 text-purple-700 border-purple-200' :
                         item.risk_category === 'Critical' ? 'bg-red-50 text-red-700 border-red-200' :
                         item.risk_category === 'Non-Critical' ? 'bg-yellow-50 text-yellow-700 border-yellow-200' :
                         item.risk_category === 'Desirable' ? 'bg-green-50 text-green-700 border-green-200' :
@@ -152,14 +154,13 @@ export default function AdminAuditView() {
                       )}
                     </td>
 
-                    {/* --- BIGGER EVIDENCE GALLERY --- */}
+                    {/* --- UPDATED: EXTRA LARGE EVIDENCE GALLERY (w-64 h-64) --- */}
                     <td className="px-6 py-4">
                       {item.photos && item.photos.length > 0 ? (
                         <div className="flex flex-wrap gap-4"> 
                           {item.photos.map((photoPath, idx) => (
                             <div 
                               key={idx} 
-                              // CHANGED: w-64 h-64 (256px - Very Large)
                               className="relative flex-shrink-0 w-64 h-64 cursor-pointer rounded-xl border border-gray-200 group shadow-md bg-gray-100"
                               onClick={() => setZoomImage(getImageUrl(photoPath))}
                             >

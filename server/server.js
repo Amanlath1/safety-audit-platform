@@ -78,15 +78,17 @@ async function runAIAnalysis(obsId, rule, userObs, risk, imagePaths) {
 
     if (imageContent.length === 0) return;
 
+    // --- UPDATED PROMPT FOR ULTRA-CRITICAL ---
     const systemPrompt = `You are a Senior Safety Auditor specialized in ${rule.domain}. 
     Your task is to validate a field observation against the standard: ${rule.applicable_standards}.
     
     The auditor reported: "${userObs}"
-    Risk Level assigned: "${risk}" (Scale: Desirable, Non-Critical, Critical)
+    Risk Level assigned: "${risk}" (Scale: Desirable, Non-Critical, Critical, Ultra-Critical).
+    Note: 'Ultra-Critical' implies IMMEDIATE threat to life, fire explosion, or massive asset destruction.
     
     Analyze the attached images. 
     1. Do the images confirm the hazard described? 
-    2. Is the Risk Level appropriate? (Note: 'Critical' implies immediate danger).
+    2. Is the Risk Level appropriate? (Especially verify if 'Ultra-Critical' is warranted).
     3. Provide a technical recommendation based on ${rule.applicable_standards}.
     
     Output strictly valid JSON:
@@ -129,25 +131,22 @@ app.get('/api/auditors', async (req, res) => {
   } catch (e) { res.status(500).json({error: "DB Error"}); }
 });
 
-// --- UPDATED: POST AUDIT (Supports Multiple Auditors) ---
+// --- POST AUDIT (Supports Multiple Auditors) ---
 app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
   const client = await pool.connect();
   try {
     if (!req.file) return res.status(400).json({ error: "No CSV" });
     
-    // Parse the JSON string array of IDs
     const auditorIds = JSON.parse(req.body.assigned_auditor_ids || '[]');
 
     await client.query('BEGIN');
     
-    // 1. Create Audit Record (No single auditor ID anymore)
     const auditRes = await client.query(
       `INSERT INTO audits (site_name, status) VALUES ($1, 'Pending') RETURNING audit_id`,
       [req.body.site_name]
     );
     const auditId = auditRes.rows[0].audit_id;
     
-    // 2. Assign Multiple Auditors to Junction Table
     if (auditorIds.length > 0) {
       for (const userId of auditorIds) {
         await client.query(
@@ -157,7 +156,6 @@ app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
       }
     }
     
-    // 3. Process CSV Rows
     const streamBuffer = new stream.PassThrough();
     streamBuffer.end(req.file.buffer);
     const rows = [];
@@ -180,7 +178,7 @@ app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
   finally { client.release(); }
 });
 
-// --- UPDATED: GET TASKS (Joins audit_auditors) ---
+// --- GET TASKS (Joins audit_auditors) ---
 app.get('/api/auditor/:user_id/tasks', async (req, res) => {
   const result = await pool.query(`
     SELECT a.audit_id, a.site_name, a.status, COUNT(r.rule_id) as total_rules
@@ -252,7 +250,7 @@ app.post('/api/login', async (req, res) => {
   } catch (e) { res.status(500).json({error: "Login Error"}); }
 });
 
-// --- UPDATED: GET ALL AUDITS (Aggregates multiple auditor names) ---
+// --- GET ALL AUDITS (Aggregates multiple auditor names) ---
 app.get('/api/admin/audits', async (req, res) => {
   const result = await pool.query(`
     SELECT a.audit_id, a.site_name, a.status, a.created_at, 
@@ -292,13 +290,11 @@ app.delete('/api/auditors/:id', async (req, res) => {
   catch(e) { res.status(500).json({error: 'Fail'}); }
 });
 
-// Get QEs
 app.get('/api/qes', async (req, res) => {
   const result = await pool.query("SELECT user_id, username FROM users WHERE role = 'QE'");
   res.json(result.rows);
 });
 
-// Assign QE
 app.put('/api/audit/:audit_id/assign-qe', async (req, res) => {
   try {
     await pool.query("UPDATE audits SET assigned_qe_id = $1 WHERE audit_id = $2", [req.body.qe_id, req.params.audit_id]);
@@ -366,9 +362,24 @@ app.get('/api/report/:audit_id', async (req, res) => {
       newRow.height = 100;
 
       const riskCell = newRow.getCell('risk');
-      if (row.risk_category === 'Critical') { riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC7CE' } }; riskCell.font = { color: { argb: 'FF9C0006' } }; } 
-      else if (row.risk_category === 'Non-Critical') { riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFEB9C' } }; riskCell.font = { color: { argb: 'FF9C5700' } }; }
-      else if (row.risk_category === 'Desirable') { riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC6EFCE' } }; riskCell.font = { color: { argb: 'FF006100' } }; }
+      
+      // --- UPDATED REPORT LOGIC FOR ULTRA-CRITICAL ---
+      if (row.risk_category === 'Ultra-Critical') { 
+        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800080' } }; // Purple
+        riskCell.font = { color: { argb: 'FFFFFFFF' }, bold: true }; // White Text
+      } 
+      else if (row.risk_category === 'Critical') { 
+        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC7CE' } }; 
+        riskCell.font = { color: { argb: 'FF9C0006' } }; 
+      } 
+      else if (row.risk_category === 'Non-Critical') { 
+        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFEB9C' } }; 
+        riskCell.font = { color: { argb: 'FF9C5700' } }; 
+      }
+      else if (row.risk_category === 'Desirable') { 
+        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC6EFCE' } }; 
+        riskCell.font = { color: { argb: 'FF006100' } }; 
+      }
 
       const photos = row.photos || [];
       photos.forEach((photoUrl, index) => {

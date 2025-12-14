@@ -59,7 +59,7 @@ export default function QEAuditView() {
               <th className="px-6 py-4 w-1/5">Criteria</th>
               <th className="px-6 py-4 w-1/5">Auditor Findings</th>
               <th className="px-6 py-4 w-1/3 bg-indigo-50/50 text-indigo-700">AI / QE Assessment</th>
-              <th className="px-6 py-4 w-1/3">Evidence</th> {/* Increased Width */}
+              <th className="px-6 py-4 w-1/3">Evidence</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -112,9 +112,10 @@ function QEObservationRow({ item, onSave, onZoom }) {
         <div className="text-xs text-gray-400 mt-1">{item.domain}</div>
       </td>
       
-      {/* Auditor Column */}
+      {/* 1. UPDATED: RISK BADGE DISPLAY */}
       <td className="px-6 py-4 text-sm">
         <span className={`px-2 py-0.5 rounded text-xs font-bold border uppercase ${
+          item.risk_category === 'Ultra-Critical' ? 'bg-purple-100 text-purple-700 border-purple-200' :
           item.risk_category === 'Critical' ? 'bg-red-50 text-red-700 border-red-200' : 
           item.risk_category === 'Non-Critical' ? 'bg-yellow-50 text-yellow-700 border-yellow-200' : 
           'bg-green-50 text-green-700 border-green-200'
@@ -130,12 +131,15 @@ function QEObservationRow({ item, onSave, onZoom }) {
           <div className="space-y-3 bg-white p-4 rounded-lg shadow-md border border-indigo-200 animate-in fade-in zoom-in-95">
             <div>
               <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Validation</label>
+              
+              {/* 2. UPDATED: DROPDOWN OPTIONS */}
               <select 
                 className="w-full border border-gray-300 rounded p-1.5 text-xs bg-gray-50 focus:ring-2 focus:ring-indigo-500 outline-none"
                 value={editForm.risk_validation}
                 onChange={e => setEditForm({...editForm, risk_validation: e.target.value})}
               >
                 <option value="Agreed">Agreed</option>
+                <option value="Disagreed (Suggested: Ultra-Critical)">Disagreed (Ultra-Critical)</option>
                 <option value="Disagreed (Suggested: Critical)">Disagreed (Critical)</option>
                 <option value="Disagreed (Suggested: Non-Critical)">Disagreed (Non-Critical)</option>
                 <option value="Disagreed (Suggested: Desirable)">Disagreed (Desirable)</option>
@@ -185,14 +189,13 @@ function QEObservationRow({ item, onSave, onZoom }) {
         )}
       </td>
 
-      {/* --- BIGGER QE EVIDENCE GALLERY --- */}
+      {/* 3. UPDATED: EXTRA LARGE EVIDENCE GALLERY (w-64 h-64) */}
       <td className="px-6 py-4">
         {item.photos && item.photos.length > 0 ? (
           <div className="flex flex-wrap gap-4">
             {item.photos.map((photo, i) => (
               <div 
                 key={i} 
-                // CHANGED: w-64 h-64 (256px) - Matching Admin View Size
                 className="relative w-64 h-64 cursor-pointer group rounded-xl border border-gray-200 shadow-sm"
                 onClick={() => onZoom(getImageUrl(photo))}
               >

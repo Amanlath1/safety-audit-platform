@@ -3,7 +3,7 @@ import { Camera, ChevronDown, ChevronUp, CheckCircle, Search, MapPin, LogOut, Ar
 import { useNavigate } from 'react-router-dom';
 import imageCompression from 'browser-image-compression';
 import api from '../api';
-import { saveOfflineObservation, getPendingObservations, deleteOfflineObservation } from '../offlineDB'; // <--- NEW IMPORT
+import { saveOfflineObservation, getPendingObservations, deleteOfflineObservation } from '../offlineDB';
 
 export default function AuditorDashboard() {
   const navigate = useNavigate();
@@ -212,7 +212,7 @@ export default function AuditorDashboard() {
   // Finalize
   const handleFinalize = async () => {
     if (pendingSync > 0) return alert("You have offline items pending. Please sync first!");
-    // ... rest of finalize logic ...
+    
     const pendingCount = checklist.filter(i => i.status !== 'completed').length;
     if (pendingCount > 0) { if(!window.confirm(`Submit with ${pendingCount} pending?`)) return; }
     try {
@@ -385,9 +385,19 @@ function ChecklistItem({ item, onSubmit, isUploading, onZoom }) {
           <div className="space-y-4">
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase">Risk Level</label>
-              <div className="flex gap-2 mt-1">
-                {['Desirable', 'Non-Critical', 'Critical'].map(r => (
-                  <button key={r} onClick={() => setRisk(r)} className={`flex-1 py-2.5 text-[10px] sm:text-xs rounded-md border font-bold transition ${risk === r ? (r === 'Critical' ? 'bg-red-600 text-white border-red-700' : r === 'Non-Critical' ? 'bg-yellow-500 text-white border-yellow-600' : 'bg-green-600 text-white border-green-700') : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}`}>{r}</button>
+              <div className="flex gap-2 mt-1 flex-wrap">
+                {/* --- UPDATED RISK BUTTONS --- */}
+                {['Desirable', 'Non-Critical', 'Critical', 'Ultra-Critical'].map(r => (
+                  <button key={r} onClick={() => setRisk(r)} className={`flex-1 py-2.5 px-2 text-[10px] sm:text-xs rounded-md border font-bold transition whitespace-nowrap ${
+                    risk === r ? (
+                      r === 'Ultra-Critical' ? 'bg-purple-700 text-white border-purple-800' :
+                      r === 'Critical' ? 'bg-red-600 text-white border-red-700' : 
+                      r === 'Non-Critical' ? 'bg-yellow-500 text-white border-yellow-600' : 
+                      'bg-green-600 text-white border-green-700'
+                    ) : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                  }`}>
+                    {r}
+                  </button>
                 ))}
               </div>
             </div>
