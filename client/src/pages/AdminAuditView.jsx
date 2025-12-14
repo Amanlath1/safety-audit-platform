@@ -91,24 +91,23 @@ export default function AdminAuditView() {
       </div>
 
       {/* TABLE */}
-      <div className="max-w-7xl mx-auto bg-white rounded-xl shadow-lg overflow-hidden border border-gray-200">
+      <div className="max-w-full mx-auto bg-white rounded-xl shadow-lg overflow-hidden border border-gray-200">
         <div className="overflow-x-auto">
           <table className="w-full text-left">
             <thead className="bg-gray-50 border-b border-gray-200">
               <tr className="text-xs font-bold text-gray-500 uppercase">
                 <th className="px-6 py-4 w-12">No</th>
-                <th className="px-6 py-4 w-1/4">Criteria</th>
+                <th className="px-6 py-4 w-1/5">Criteria</th>
                 <th className="px-6 py-4 w-32">Risk</th>
-                <th className="px-6 py-4 w-1/4">Auditor Obs</th>
+                <th className="px-6 py-4 w-1/5">Auditor Obs</th>
                 <th className="px-6 py-4 w-1/4 bg-blue-50/50">
                   <div className="flex items-center gap-1 text-blue-700"><Bot size={14}/> AI Assessment</div>
                 </th>
-                <th className="px-6 py-4 w-40">Evidence Gallery</th>
+                <th className="px-6 py-4 w-1/3">Evidence Gallery</th> {/* Increased width for gallery */}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {checklist.map((item, index) => {
-                // Parse AI Data safely
                 const ai = item.ai_analysis_json || {};
                 
                 return (
@@ -120,7 +119,6 @@ export default function AdminAuditView() {
                       <div className="text-xs text-blue-600 mt-1">{item.applicable_standards}</div>
                     </td>
 
-                    {/* --- UPDATED RISK BADGE LOGIC --- */}
                     <td className="px-6 py-4">
                       <span className={`px-2 py-1 rounded text-xs font-bold border ${
                         item.risk_category === 'Critical' ? 'bg-red-50 text-red-700 border-red-200' :
@@ -136,7 +134,6 @@ export default function AdminAuditView() {
                       {item.visual_observation || <span className="text-gray-400 italic">-</span>}
                     </td>
 
-                    {/* AI COLUMN */}
                     <td className="px-6 py-4 text-sm bg-blue-50/30">
                       {ai.ai_observation ? (
                         <div className="space-y-2">
@@ -155,23 +152,24 @@ export default function AdminAuditView() {
                       )}
                     </td>
 
-                    {/* EVIDENCE GALLERY (Horizontal Scroll) */}
+                    {/* --- BIGGER EVIDENCE GALLERY --- */}
                     <td className="px-6 py-4">
                       {item.photos && item.photos.length > 0 ? (
-                        <div className="flex gap-2 overflow-x-auto max-w-[200px] pb-2 scrollbar-thin">
+                        <div className="flex flex-wrap gap-4"> 
                           {item.photos.map((photoPath, idx) => (
                             <div 
                               key={idx} 
-                              className="relative flex-shrink-0 w-16 h-16 cursor-pointer rounded border border-gray-200 group"
+                              // CHANGED: w-64 h-64 (256px - Very Large)
+                              className="relative flex-shrink-0 w-64 h-64 cursor-pointer rounded-xl border border-gray-200 group shadow-md bg-gray-100"
                               onClick={() => setZoomImage(getImageUrl(photoPath))}
                             >
                               <img 
                                 src={getImageUrl(photoPath)} 
-                                className="h-full w-full object-cover rounded" 
+                                className="h-full w-full object-cover rounded-xl" 
                                 alt={`Ev ${idx+1}`} 
                               />
-                              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition rounded flex items-center justify-center">
-                                <Maximize2 className="text-white opacity-0 group-hover:opacity-100 drop-shadow-md" size={16} />
+                              <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition rounded-xl flex items-center justify-center">
+                                <Maximize2 className="text-white opacity-0 group-hover:opacity-100 drop-shadow-md scale-150" size={32} />
                               </div>
                             </div>
                           ))}

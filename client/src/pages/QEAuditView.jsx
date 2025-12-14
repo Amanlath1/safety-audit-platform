@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Save, Edit3, X, Bot, CheckCircle } from 'lucide-react';
+import { ArrowLeft, Save, Edit3, X, Bot, CheckCircle, Maximize2 } from 'lucide-react';
 import api from '../api';
 
 export default function QEAuditView() {
@@ -8,6 +8,7 @@ export default function QEAuditView() {
   const navigate = useNavigate();
   const [audit, setAudit] = useState(null);
   const [checklist, setChecklist] = useState([]);
+  const [zoomImage, setZoomImage] = useState(null);
 
   useEffect(() => { loadData(); }, [id]);
 
@@ -21,7 +22,7 @@ export default function QEAuditView() {
   const handleSave = async (obsId, data) => {
     try {
       await api.put(`/observation/${obsId}/ai`, data);
-      loadData(); // Refresh parent data to show updated read-only view
+      loadData(); 
     } catch (err) {
       alert("Failed to save edit.");
     }
@@ -31,6 +32,14 @@ export default function QEAuditView() {
 
   return (
     <div className="min-h-screen bg-gray-50 p-6">
+
+      {/* Zoom Modal */}
+      {zoomImage && (
+        <div className="fixed inset-0 z-[100] bg-black/95 flex items-center justify-center p-4 cursor-pointer" onClick={() => setZoomImage(null)}>
+          <button className="absolute top-5 right-5 text-white bg-gray-800 p-2 rounded-full hover:bg-gray-700"><X size={32} /></button>
+          <img src={zoomImage} alt="Full Size" className="max-w-full max-h-[90vh] object-contain rounded shadow-2xl" />
+        </div>
+      )}
       
       {/* Header */}
       <div className="max-w-7xl mx-auto mb-6 flex items-center gap-4">
@@ -42,15 +51,15 @@ export default function QEAuditView() {
       </div>
 
       {/* Table */}
-      <div className="max-w-7xl mx-auto bg-white rounded-xl shadow-lg overflow-hidden border border-gray-200">
+      <div className="max-w-full mx-auto bg-white rounded-xl shadow-lg overflow-hidden border border-gray-200">
         <table className="w-full text-left">
           <thead className="bg-gray-50 border-b border-gray-200 text-xs font-bold text-gray-500 uppercase">
             <tr>
               <th className="px-6 py-4 w-12">No</th>
-              <th className="px-6 py-4 w-1/4">Criteria</th>
-              <th className="px-6 py-4 w-1/4">Auditor Findings</th>
+              <th className="px-6 py-4 w-1/5">Criteria</th>
+              <th className="px-6 py-4 w-1/5">Auditor Findings</th>
               <th className="px-6 py-4 w-1/3 bg-indigo-50/50 text-indigo-700">AI / QE Assessment</th>
-              <th className="px-6 py-4 w-24">Evidence</th>
+              <th className="px-6 py-4 w-1/3">Evidence</th> {/* Increased Width */}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -59,6 +68,7 @@ export default function QEAuditView() {
                 key={item.rule_id} 
                 item={item} 
                 onSave={handleSave} 
+                onZoom={(url) => setZoomImage(url)} 
               />
             ))}
           </tbody>
@@ -69,19 +79,16 @@ export default function QEAuditView() {
 }
 
 // --- SUB-COMPONENT: ROW ISOLATION ---
-// Moving state here fixes the "One changes all" bug
-function QEObservationRow({ item, onSave }) {
+function QEObservationRow({ item, onSave, onZoom }) {
   const [isEditing, setIsEditing] = useState(false);
   const ai = item.ai_analysis_json || {};
   
-  // Local State for this specific row only
   const [editForm, setEditForm] = useState({
     ai_observation: ai.ai_observation || '',
     risk_validation: ai.risk_validation || 'Agreed',
     remedial_action: ai.remedial_action || ''
   });
 
-  // Reset form when data changes (e.g. after save)
   useEffect(() => {
     setEditForm({
       ai_observation: ai.ai_observation || '',
@@ -121,7 +128,6 @@ function QEObservationRow({ item, onSave }) {
       <td className="px-6 py-4 text-sm relative group">
         {isEditing ? (
           <div className="space-y-3 bg-white p-4 rounded-lg shadow-md border border-indigo-200 animate-in fade-in zoom-in-95">
-            {/* Validation Dropdown */}
             <div>
               <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Validation</label>
               <select 
@@ -135,8 +141,6 @@ function QEObservationRow({ item, onSave }) {
                 <option value="Disagreed (Suggested: Desirable)">Disagreed (Desirable)</option>
               </select>
             </div>
-
-            {/* Observation Text */}
             <div>
               <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Technical Obs</label>
               <textarea 
@@ -145,8 +149,6 @@ function QEObservationRow({ item, onSave }) {
                 onChange={e => setEditForm({...editForm, ai_observation: e.target.value})}
               />
             </div>
-
-            {/* Remedial Action */}
             <div>
               <label className="text-[10px] font-bold text-gray-400 uppercase tracking-wide">Remedial Action</label>
               <textarea 
@@ -155,7 +157,6 @@ function QEObservationRow({ item, onSave }) {
                 onChange={e => setEditForm({...editForm, remedial_action: e.target.value})}
               />
             </div>
-
             <div className="flex gap-2 justify-end pt-2">
               <button onClick={() => setIsEditing(false)} className="text-xs text-gray-500 hover:text-gray-800 px-3 py-1 font-medium transition">Cancel</button>
               <button onClick={handleSaveClick} className="bg-indigo-600 text-white text-xs font-bold px-4 py-1.5 rounded hover:bg-indigo-700 flex items-center gap-1 shadow-sm transition transform active:scale-95">
@@ -164,7 +165,6 @@ function QEObservationRow({ item, onSave }) {
             </div>
           </div>
         ) : (
-          // DISPLAY MODE
           <div className="pr-8 relative">
             <div className={`text-xs font-bold px-2 py-0.5 w-fit rounded border mb-2 uppercase tracking-wide ${
               (ai.risk_validation || '').includes("Agreed") ? 'bg-green-100 text-green-700 border-green-200' : 'bg-red-100 text-red-700 border-red-200'
@@ -174,7 +174,6 @@ function QEObservationRow({ item, onSave }) {
             <p className="text-gray-700 text-xs leading-relaxed mb-2">{ai.ai_observation}</p>
             {ai.remedial_action && <div className="text-indigo-600 text-xs font-medium bg-indigo-50 p-2 rounded border border-indigo-100">💡 {ai.remedial_action}</div>}
             
-            {/* Edit Button (Visible on Hover) */}
             <button 
               onClick={() => setIsEditing(true)}
               className="absolute -top-2 right-0 text-gray-300 hover:text-indigo-600 p-2 rounded-full hover:bg-indigo-50 transition opacity-0 group-hover:opacity-100"
@@ -186,18 +185,27 @@ function QEObservationRow({ item, onSave }) {
         )}
       </td>
 
-      {/* Evidence */}
+      {/* --- BIGGER QE EVIDENCE GALLERY --- */}
       <td className="px-6 py-4">
         {item.photos && item.photos.length > 0 ? (
-          <div className="flex -space-x-2 overflow-hidden py-1">
-            {item.photos.slice(0, 3).map((photo, i) => (
-              <img key={i} src={getImageUrl(photo)} className="w-10 h-10 object-cover rounded-full border-2 border-white ring-1 ring-gray-200" alt="Evidence" />
-            ))}
-            {item.photos.length > 3 && (
-              <div className="w-10 h-10 rounded-full bg-gray-100 border-2 border-white flex items-center justify-center text-[10px] text-gray-500 font-bold">
-                +{item.photos.length - 3}
+          <div className="flex flex-wrap gap-4">
+            {item.photos.map((photo, i) => (
+              <div 
+                key={i} 
+                // CHANGED: w-64 h-64 (256px) - Matching Admin View Size
+                className="relative w-64 h-64 cursor-pointer group rounded-xl border border-gray-200 shadow-sm"
+                onClick={() => onZoom(getImageUrl(photo))}
+              >
+                <img 
+                  src={getImageUrl(photo)} 
+                  className="w-full h-full object-cover rounded-xl" 
+                  alt="Evidence" 
+                />
+                 <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition rounded-xl flex items-center justify-center">
+                    <Maximize2 className="text-white opacity-0 group-hover:opacity-100 drop-shadow-md scale-150" size={32} />
+                 </div>
               </div>
-            )}
+            ))}
           </div>
         ) : <span className="text-gray-300 text-xs italic">No Photo</span>}
       </td>
