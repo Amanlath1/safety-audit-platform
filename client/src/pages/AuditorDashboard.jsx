@@ -92,7 +92,7 @@ export default function AuditorDashboard() {
         formData.append('rule_id', item.rule_id);
         formData.append('visual_observation', item.visual_observation);
         formData.append('risk_category', item.risk_category);
-        formData.append('compliance_status', item.compliance_status); // SYNC COMPLIANCE
+        formData.append('compliance_status', item.compliance_status); 
         
         // Append Images (Files are stored as Blobs in IndexedDB)
         if (item.files && item.files.length > 0) {
@@ -124,7 +124,6 @@ export default function AuditorDashboard() {
   };
 
   // --- SMART SUBMIT (Handles Online vs Offline) ---
-  // Updated to accept 'compliance' parameter
   const handleObservationSubmit = async (ruleId, observation, risk, compliance, files) => {
     setUploadingId(ruleId);
     
@@ -146,7 +145,7 @@ export default function AuditorDashboard() {
           rule_id: ruleId,
           visual_observation: observation,
           risk_category: risk,
-          compliance_status: compliance, // SAVE OFFLINE
+          compliance_status: compliance, 
           files: processedFiles, // Store blob array
           timestamp: Date.now()
         };
@@ -161,7 +160,7 @@ export default function AuditorDashboard() {
               status: 'offline-pending', // Special status color
               visual_observation: observation,
               risk_category: risk,
-              compliance_status: compliance, // Update UI
+              compliance_status: compliance, 
               // Generate temp preview URLs for the gallery
               photos: [...(item.photos || []), ...processedFiles.map(f => URL.createObjectURL(f))] 
             };
@@ -185,7 +184,7 @@ export default function AuditorDashboard() {
       formData.append('rule_id', ruleId);
       formData.append('visual_observation', observation);
       formData.append('risk_category', risk);
-      formData.append('compliance_status', compliance); // SAVE ONLINE
+      formData.append('compliance_status', compliance); 
       processedFiles.forEach(f => formData.append('site_images', f));
 
       const res = await api.post('/observation', formData, {
@@ -201,7 +200,7 @@ export default function AuditorDashboard() {
             status: 'completed',
             visual_observation: observation,
             risk_category: risk,
-            compliance_status: compliance, // Update UI
+            compliance_status: compliance, 
             photos: updatedPhotos
           };
         }
@@ -325,7 +324,7 @@ export default function AuditorDashboard() {
 function ChecklistItem({ item, onSubmit, isUploading, onZoom }) {
   const [isOpen, setIsOpen] = useState(false);
   const [risk, setRisk] = useState(item.risk_category || 'Desirable');
-  const [compliance, setCompliance] = useState(item.compliance_status || null); // NEW STATE
+  const [compliance, setCompliance] = useState(item.compliance_status || null); 
   const [obs, setObs] = useState(item.visual_observation || '');
   const [existingPhotos, setExistingPhotos] = useState(item.photos || []); 
   const [newFiles, setNewFiles] = useState([]); 
@@ -435,8 +434,8 @@ function ChecklistItem({ item, onSubmit, isUploading, onZoom }) {
                 </div>
             </div>
 
-            {/* 2. RISK LEVEL (Disabled if Compliant) */}
-            <div className={`transition-opacity duration-300 ${compliance === 'Yes' ? 'opacity-40 pointer-events-none grayscale' : ''}`}>
+            {/* 2. RISK LEVEL (ENABLED ALWAYS) */}
+            <div>
               <label className="text-xs font-bold text-gray-500 uppercase">Risk Level</label>
               <div className="flex gap-2 mt-1 flex-wrap">
                 {['Desirable', 'Non-Critical', 'Critical', 'Ultra-Critical'].map(r => (
