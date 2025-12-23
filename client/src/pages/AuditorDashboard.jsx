@@ -92,6 +92,7 @@ export default function AuditorDashboard() {
         formData.append('rule_id', item.rule_id);
         formData.append('visual_observation', item.visual_observation);
         formData.append('risk_category', item.risk_category);
+        formData.append('compliance_status', item.compliance_status); // SYNC COMPLIANCE
         
         // Append Images (Files are stored as Blobs in IndexedDB)
         if (item.files && item.files.length > 0) {
@@ -123,7 +124,8 @@ export default function AuditorDashboard() {
   };
 
   // --- SMART SUBMIT (Handles Online vs Offline) ---
-  const handleObservationSubmit = async (ruleId, observation, risk, files) => {
+  // Updated to accept 'compliance' parameter
+  const handleObservationSubmit = async (ruleId, observation, risk, compliance, files) => {
     setUploadingId(ruleId);
     
     // 1. Compress Images (Always do this first)
@@ -144,6 +146,7 @@ export default function AuditorDashboard() {
           rule_id: ruleId,
           visual_observation: observation,
           risk_category: risk,
+          compliance_status: compliance, // SAVE OFFLINE
           files: processedFiles, // Store blob array
           timestamp: Date.now()
         };
@@ -158,6 +161,7 @@ export default function AuditorDashboard() {
               status: 'offline-pending', // Special status color
               visual_observation: observation,
               risk_category: risk,
+              compliance_status: compliance, // Update UI
               // Generate temp preview URLs for the gallery
               photos: [...(item.photos || []), ...processedFiles.map(f => URL.createObjectURL(f))] 
             };
@@ -181,6 +185,7 @@ export default function AuditorDashboard() {
       formData.append('rule_id', ruleId);
       formData.append('visual_observation', observation);
       formData.append('risk_category', risk);
+      formData.append('compliance_status', compliance); // SAVE ONLINE
       processedFiles.forEach(f => formData.append('site_images', f));
 
       const res = await api.post('/observation', formData, {
@@ -196,6 +201,7 @@ export default function AuditorDashboard() {
             status: 'completed',
             visual_observation: observation,
             risk_category: risk,
+            compliance_status: compliance, // Update UI
             photos: updatedPhotos
           };
         }
@@ -315,10 +321,11 @@ export default function AuditorDashboard() {
   );
 }
 
-// --- SUB-COMPONENT ---
+// --- SUB-COMPONENT: CHECKLIST ITEM ---
 function ChecklistItem({ item, onSubmit, isUploading, onZoom }) {
   const [isOpen, setIsOpen] = useState(false);
   const [risk, setRisk] = useState(item.risk_category || 'Desirable');
+  const [compliance, setCompliance] = useState(item.compliance_status || null); // NEW STATE
   const [obs, setObs] = useState(item.visual_observation || '');
   const [existingPhotos, setExistingPhotos] = useState(item.photos || []); 
   const [newFiles, setNewFiles] = useState([]); 
@@ -326,6 +333,7 @@ function ChecklistItem({ item, onSubmit, isUploading, onZoom }) {
 
   useEffect(() => {
     setRisk(item.risk_category || 'Desirable');
+    setCompliance(item.compliance_status || null);
     setObs(item.visual_observation || '');
     setExistingPhotos(item.photos || []);
     setNewFiles([]);
@@ -333,9 +341,15 @@ function ChecklistItem({ item, onSubmit, isUploading, onZoom }) {
   }, [item]);
 
   const handleSubmit = () => {
+    // 1. Validation: Compliance Must be selected
+    if (!compliance) return alert("Please specify Compliance (Yes/No).");
+    
+    // 2. Validation: If Non-Compliant, Obs + Photo required
     const hasPhotos = existingPhotos.length > 0 || newFiles.length > 0;
-    if (!obs || !hasPhotos) return alert("Please add an observation and at least one photo.");
-    onSubmit(item.rule_id, obs, risk, newFiles);
+    if (compliance === 'No' && (!obs || !hasPhotos)) return alert("For Non-Compliance, observation and photo are required.");
+
+    // 3. Submit
+    onSubmit(item.rule_id, obs, risk, compliance, newFiles);
     setIsOpen(false); 
   };
 
@@ -374,7 +388,17 @@ function ChecklistItem({ item, onSubmit, isUploading, onZoom }) {
           }`}>
             {item.status === 'completed' ? <CheckCircle size={16} /> : isOfflinePending ? <WifiOff size={14}/> : item.s_no}
           </div>
-          <div className="min-w-0"><p className="font-medium text-gray-900 truncate">{item.relevant_criteria}</p><p className="text-xs text-gray-500">{item.domain}</p></div>
+          <div className="min-w-0">
+            <p className="font-medium text-gray-900 truncate">{item.relevant_criteria}</p>
+            <div className="flex gap-2 text-xs items-center mt-1">
+                <span className="text-gray-500">{item.domain}</span>
+                {compliance && (
+                    <span className={`font-bold px-1.5 py-0.5 rounded ${compliance === 'Yes' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                        {compliance === 'Yes' ? 'COMPLIANT' : 'NON-COMPLIANT'}
+                    </span>
+                )}
+            </div>
+          </div>
         </div>
         {isOpen ? <ChevronUp size={20} className="text-gray-400" /> : <ChevronDown size={20} className="text-gray-400" />}
       </div>
@@ -383,10 +407,38 @@ function ChecklistItem({ item, onSubmit, isUploading, onZoom }) {
         <div className="px-4 pb-4 pt-0">
           <div className="bg-blue-50 p-3 rounded text-xs text-blue-800 mb-4 border border-blue-100"><strong>Ref: {item.applicable_standards}</strong><br/>{item.relevant_criteria}</div>
           <div className="space-y-4">
+            
+            {/* 1. COMPLIANCE BUTTONS */}
             <div>
+                <label className="text-xs font-bold text-gray-500 uppercase">Is Compliant?</label>
+                <div className="flex gap-3 mt-1">
+                    <button 
+                        onClick={() => setCompliance('Yes')}
+                        className={`flex-1 py-3 rounded-md border font-bold transition ${
+                            compliance === 'Yes' 
+                            ? 'bg-green-600 text-white border-green-700 shadow-inner' 
+                            : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
+                        }`}
+                    >
+                        YES
+                    </button>
+                    <button 
+                        onClick={() => setCompliance('No')}
+                        className={`flex-1 py-3 rounded-md border font-bold transition ${
+                            compliance === 'No' 
+                            ? 'bg-red-600 text-white border-red-700 shadow-inner' 
+                            : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
+                        }`}
+                    >
+                        NO
+                    </button>
+                </div>
+            </div>
+
+            {/* 2. RISK LEVEL (Disabled if Compliant) */}
+            <div className={`transition-opacity duration-300 ${compliance === 'Yes' ? 'opacity-40 pointer-events-none grayscale' : ''}`}>
               <label className="text-xs font-bold text-gray-500 uppercase">Risk Level</label>
               <div className="flex gap-2 mt-1 flex-wrap">
-                {/* --- UPDATED RISK BUTTONS --- */}
                 {['Desirable', 'Non-Critical', 'Critical', 'Ultra-Critical'].map(r => (
                   <button key={r} onClick={() => setRisk(r)} className={`flex-1 py-2.5 px-2 text-[10px] sm:text-xs rounded-md border font-bold transition whitespace-nowrap ${
                     risk === r ? (
@@ -401,10 +453,12 @@ function ChecklistItem({ item, onSubmit, isUploading, onZoom }) {
                 ))}
               </div>
             </div>
+
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase">Observation</label>
               <textarea className="w-full border border-gray-300 rounded-lg p-3 text-sm outline-none mt-1" rows={3} placeholder="Describe..." value={obs} onChange={e => setObs(e.target.value)} />
             </div>
+            
             <div>
               <label className="text-xs font-bold text-gray-500 uppercase">Evidence</label>
               {showBigButton ? (

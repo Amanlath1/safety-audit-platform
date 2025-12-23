@@ -59,7 +59,7 @@ const storageDisk = multer.diskStorage({
 });
 const uploadImage = multer({ storage: storageDisk });
 
-// --- AI BRAIN ---
+// --- AI BRAIN (UPDATED: Human-Like Persona) ---
 async function runAIAnalysis(obsId, rule, userObs, risk, imagePaths) {
   try {
     console.log(`🤖 AI Analysis started for #${obsId}`);
@@ -78,22 +78,28 @@ async function runAIAnalysis(obsId, rule, userObs, risk, imagePaths) {
 
     if (imageContent.length === 0) return;
 
-    // --- UPDATED PROMPT FOR ULTRA-CRITICAL ---
-    const systemPrompt = `You are a Senior Safety Auditor specialized in ${rule.domain}. 
+    // --- UPDATED PROMPT: HUMAN-LIKE ON-SITE PERSONA ---
+    const systemPrompt = `You are a Senior Safety Auditor specialized in ${rule.domain} physically present at the site. 
     Your task is to validate a field observation against the standard: ${rule.applicable_standards}.
     
     The auditor reported: "${userObs}"
     Risk Level assigned: "${risk}" (Scale: Desirable, Non-Critical, Critical, Ultra-Critical).
     Note: 'Ultra-Critical' implies IMMEDIATE threat to life, fire explosion, or massive asset destruction.
     
-    Analyze the attached images. 
-    1. Do the images confirm the hazard described? 
-    2. Is the Risk Level appropriate? (Especially verify if 'Ultra-Critical' is warranted).
+    INSTRUCTIONS FOR "ai_observation":
+    1. Write EXCLUSIVELY in the first-person or passive voice as if you are standing right in front of the hazard.
+    2. ABSOLUTELY FORBIDDEN TERMS: Do NOT use words like "image", "photo", "picture", "seen here", "visible", "evidence", or "based on".
+    3. BAD EXAMPLE: "The image shows a broken wire."
+    4. GOOD EXAMPLE: "Observed broken earthing wire on the main panel door."
+    
+    Your Output:
+    1. Validate the hazard directly. 
+    2. Assess if the Risk Level is appropriate.
     3. Provide a technical recommendation based on ${rule.applicable_standards}.
     
     Output strictly valid JSON:
     {
-      "ai_observation": "Short technical assessment of the evidence.",
+      "ai_observation": "Direct site finding (Human tone).",
       "risk_validation": "Agreed" or "Disagreed (Suggested: X)",
       "remedial_action": "Specific action required per standard."
     }`;
@@ -132,12 +138,13 @@ app.get('/api/auditors', async (req, res) => {
 });
 
 // --- POST AUDIT (Supports Multiple Auditors) ---
+// *** FIX APPLIED HERE: Validate auditor IDs ***
 app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
   const client = await pool.connect();
   try {
     if (!req.file) return res.status(400).json({ error: "No CSV" });
     
-    const auditorIds = JSON.parse(req.body.assigned_auditor_ids || '[]');
+    const rawAuditorIds = JSON.parse(req.body.assigned_auditor_ids || '[]');
 
     await client.query('BEGIN');
     
@@ -147,8 +154,13 @@ app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
     );
     const auditId = auditRes.rows[0].audit_id;
     
-    if (auditorIds.length > 0) {
-      for (const userId of auditorIds) {
+    if (rawAuditorIds.length > 0) {
+      for (const rawId of rawAuditorIds) {
+        // --- FIX START: Skip empty or invalid IDs ---
+        const userId = parseInt(rawId, 10);
+        if (isNaN(userId)) continue; 
+        // --- FIX END ---
+
         await client.query(
           `INSERT INTO audit_auditors (audit_id, user_id) VALUES ($1, $2)`,
           [auditId, userId]
@@ -191,16 +203,24 @@ app.get('/api/auditor/:user_id/tasks', async (req, res) => {
   res.json(result.rows);
 });
 
+// --- POST OBSERVATION (UPDATED: Supports Compliance Status) ---
 app.post('/api/observation', uploadImage.array('site_images', 5), async (req, res) => {
   const client = await pool.connect();
   try {
-    const { audit_id, rule_id, visual_observation, risk_category } = req.body;
+    const { audit_id, rule_id, visual_observation, risk_category, compliance_status } = req.body;
     await client.query('BEGIN');
     
+    // UPDATED QUERY: Now includes compliance_status
     const obsRes = await client.query(`
-      INSERT INTO observations (audit_id, rule_id, visual_observation, risk_category) VALUES ($1, $2, $3, $4)
-      ON CONFLICT (audit_id, rule_id) DO UPDATE SET visual_observation = EXCLUDED.visual_observation, risk_category = EXCLUDED.risk_category
-      RETURNING obs_id`, [audit_id, rule_id, visual_observation, risk_category]);
+      INSERT INTO observations (audit_id, rule_id, visual_observation, risk_category, compliance_status) 
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (audit_id, rule_id) DO UPDATE SET 
+        visual_observation = EXCLUDED.visual_observation, 
+        risk_category = EXCLUDED.risk_category,
+        compliance_status = EXCLUDED.compliance_status
+      RETURNING obs_id`, 
+      [audit_id, rule_id, visual_observation, risk_category, compliance_status]
+    );
     const obsId = obsRes.rows[0].obs_id;
 
     const savedPaths = [];
@@ -224,7 +244,7 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
 app.get('/api/audit/:audit_id/checklist', async (req, res) => {
   const result = await pool.query(`
     SELECT r.rule_id, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards,
-      o.visual_observation, o.risk_category, o.ai_analysis_json,
+      o.visual_observation, o.risk_category, o.compliance_status, o.ai_analysis_json,
       (SELECT json_agg(op.photo_url) FROM observation_photos op WHERE op.obs_id = o.obs_id) as photos,
       CASE WHEN o.obs_id IS NOT NULL THEN 'completed' ELSE 'pending' END as status
     FROM audit_checklist_rules r LEFT JOIN observations o ON r.rule_id = o.rule_id
@@ -311,7 +331,7 @@ app.get('/api/admin/audit/:audit_id', async (req, res) => {
   const auditRes = await pool.query("SELECT * FROM audits WHERE audit_id = $1", [req.params.audit_id]);
   const obsRes = await pool.query(`
     SELECT r.s_no, r.domain, r.relevant_criteria, r.applicable_standards,
-      o.visual_observation, o.risk_category, o.ai_analysis_json,
+      o.visual_observation, o.risk_category, o.compliance_status, o.ai_analysis_json,
       (SELECT json_agg(op.photo_url) FROM observation_photos op WHERE op.obs_id = o.obs_id) as photos
     FROM audit_checklist_rules r LEFT JOIN observations o ON r.rule_id = o.rule_id
     WHERE r.audit_id = $1 ORDER BY r.s_no ASC`, [req.params.audit_id]);
@@ -323,7 +343,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
     const { audit_id } = req.params;
     const obsRes = await pool.query(`
       SELECT r.s_no, r.domain, r.relevant_criteria, r.applicable_standards,
-             o.visual_observation, o.risk_category, o.ai_analysis_json,
+             o.visual_observation, o.risk_category, o.compliance_status, o.ai_analysis_json,
              (SELECT json_agg(photo_url) FROM observation_photos op WHERE op.obs_id = o.obs_id) as photos
       FROM audit_checklist_rules r LEFT JOIN observations o ON r.rule_id = o.rule_id
       WHERE r.audit_id = $1 ORDER BY r.s_no ASC`, [audit_id]);
@@ -336,6 +356,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
       { header: 'Domain', key: 'domain', width: 15 },
       { header: 'Relevant Criteria', key: 'criteria', width: 40 },
       { header: 'Applicable Standards', key: 'standard', width: 20 },
+      { header: 'Compliant?', key: 'compliance', width: 15 }, // NEW COLUMN
       { header: 'Visual Observation', key: 'obs', width: 35 },
       { header: 'Risk Category', key: 'risk', width: 15 },
       { header: 'AI Remarks', key: 'ai_obs', width: 40 },
@@ -355,6 +376,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
       const ai = row.ai_analysis_json || {};
       const newRow = sheet.addRow({
         s_no: row.s_no, domain: row.domain, criteria: row.relevant_criteria, standard: row.applicable_standards,
+        compliance: row.compliance_status || '-', // Add to Row
         obs: row.visual_observation || 'No Observation', risk: row.risk_category || 'Pending',
         ai_obs: ai.ai_observation || '-', action: ai.remedial_action || '-'
       });
@@ -388,7 +410,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
           const absoluteImgPath = path.join(__dirname, photoUrl);
           if (fs.existsSync(absoluteImgPath)) {
             const imageId = workbook.addImage({ filename: absoluteImgPath, extension: 'jpeg' });
-            sheet.addImage(imageId, { tl: { col: 8 + index, row: newRow.number - 1 }, ext: { width: 120, height: 100 }, editAs: 'oneCell' });
+            sheet.addImage(imageId, { tl: { col: 9 + index, row: newRow.number - 1 }, ext: { width: 120, height: 100 }, editAs: 'oneCell' });
           }
         } catch (e) { console.log("Image error:", photoUrl); }
       });

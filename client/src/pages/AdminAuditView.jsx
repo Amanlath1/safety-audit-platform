@@ -98,6 +98,7 @@ export default function AdminAuditView() {
               <tr className="text-xs font-bold text-gray-500 uppercase">
                 <th className="px-6 py-4 w-12">No</th>
                 <th className="px-6 py-4 w-1/5">Criteria</th>
+                <th className="px-6 py-4 w-24">Compliance</th> {/* NEW COLUMN */}
                 <th className="px-6 py-4 w-32">Risk</th>
                 <th className="px-6 py-4 w-1/5">Auditor Obs</th>
                 <th className="px-6 py-4 w-1/4 bg-blue-50/50">
@@ -119,8 +120,19 @@ export default function AdminAuditView() {
                       <div className="text-xs text-blue-600 mt-1">{item.applicable_standards}</div>
                     </td>
 
+                    {/* NEW: COMPLIANCE STATUS */}
                     <td className="px-6 py-4">
-                      {/* --- UPDATED: RISK BADGE (Includes Ultra-Critical Purple) --- */}
+                       <span className={`px-2 py-1 rounded text-[10px] font-bold border uppercase tracking-wide ${
+                        item.compliance_status === 'Yes' ? 'bg-green-100 text-green-700 border-green-200' :
+                        item.compliance_status === 'No' ? 'bg-red-100 text-red-700 border-red-200' :
+                        'bg-gray-100 text-gray-400 border-gray-200'
+                      }`}>
+                        {item.compliance_status === 'Yes' ? 'COMPLIANT' : item.compliance_status === 'No' ? 'NON-COMPLIANT' : '-'}
+                      </span>
+                    </td>
+
+                    <td className="px-6 py-4">
+                      {/* --- RISK BADGE --- */}
                       <span className={`px-2 py-1 rounded text-xs font-bold border ${
                         item.risk_category === 'Ultra-Critical' ? 'bg-purple-100 text-purple-700 border-purple-200' :
                         item.risk_category === 'Critical' ? 'bg-red-50 text-red-700 border-red-200' :
@@ -154,7 +166,7 @@ export default function AdminAuditView() {
                       )}
                     </td>
 
-                    {/* --- UPDATED: EXTRA LARGE EVIDENCE GALLERY (w-64 h-64) --- */}
+                    {/* --- EVIDENCE GALLERY --- */}
                     <td className="px-6 py-4">
                       {item.photos && item.photos.length > 0 ? (
                         <div className="flex flex-wrap gap-4"> 
