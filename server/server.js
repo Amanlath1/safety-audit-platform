@@ -59,11 +59,26 @@ const storageDisk = multer.diskStorage({
 });
 const uploadImage = multer({ storage: storageDisk });
 
-// --- AI BRAIN (UPDATED: Human-Like Persona) ---
-async function runAIAnalysis(obsId, rule, userObs, risk, imagePaths) {
+// --- AI BRAIN (Updated to Handle Compliance Logic) ---
+// REPLACE your existing runAIAnalysis function with this:
+
+async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths) {
   try {
-    console.log(`🤖 AI Analysis started for #${obsId}`);
-    
+    console.log(`🤖 AI Processing started for #${obsId}`);
+
+    // --- CHECK 1: Ensure we aren't skipping logic inverted ---
+    // If you want to process "No", ensure this condition is correct.
+    if (compliance === 'Yes' || compliance === 'Compliant') {
+        console.log(`✅ Observation #${obsId} is Compliant. Skipping AI analysis.`);
+        const compliantData = {
+            ai_observation: "Complied",
+            risk_validation: "Agreed",
+            remedial_action: "Complied"
+        };
+        await pool.query(`UPDATE observations SET ai_analysis_json = $1 WHERE obs_id = $2`, [compliantData, obsId]);
+        return;
+    }
+
     const imageContent = imagePaths.map(relativePath => {
       const fullPath = path.join(__dirname, relativePath);
       if (fs.existsSync(fullPath)) {
@@ -76,33 +91,63 @@ async function runAIAnalysis(obsId, rule, userObs, risk, imagePaths) {
       return null;
     }).filter(i => i);
 
-    if (imageContent.length === 0) return;
+    if (imageContent.length === 0) {
+        console.log(`⚠️ No images found for #${obsId}. Aborting AI.`);
+        return;
+    }
 
-    // --- UPDATED PROMPT: HUMAN-LIKE ON-SITE PERSONA ---
-    const systemPrompt = `You are a Senior Safety Auditor specialized in ${rule.domain} physically present at the site. 
-    Your task is to validate a field observation against the standard: ${rule.applicable_standards}.
-    
-    The auditor reported: "${userObs}"
-    Risk Level assigned: "${risk}" (Scale: Desirable, Non-Critical, Critical, Ultra-Critical).
-    Note: 'Ultra-Critical' implies IMMEDIATE threat to life, fire explosion, or massive asset destruction.
-    
-    INSTRUCTIONS FOR "ai_observation":
-    1. Write EXCLUSIVELY in the first-person or passive voice as if you are standing right in front of the hazard.
-    2. ABSOLUTELY FORBIDDEN TERMS: Do NOT use words like "image", "photo", "picture", "seen here", "visible", "evidence", or "based on".
-    3. BAD EXAMPLE: "The image shows a broken wire."
-    4. GOOD EXAMPLE: "Observed broken earthing wire on the main panel door."
-    
-    Your Output:
-    1. Validate the hazard directly. 
-    2. Assess if the Risk Level is appropriate.
-    3. Provide a technical recommendation based on ${rule.applicable_standards}.
-    
-    Output strictly valid JSON:
-    {
-      "ai_observation": "Direct site finding (Human tone).",
-      "risk_validation": "Agreed" or "Disagreed (Suggested: X)",
-      "remedial_action": "Specific action required per standard."
-    }`;
+    // ... (Keep your systemPrompt definition here) ...
+    const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expertise in Indian fire safety regulations, including NBC 2016, applicable IS standards, and industry best practices for public assembly occupancies such as cinemas, multiplexes, and malls. You are physically present at the site during the audit.
+
+	DOMAIN: "${rule.domain}"
+	APPLICABLE STANDARD(S): "${rule.applicable_standards}"
+	✅ AUDIT CRITERIA/QUESTION: "${rule.relevant_criteria}"
+
+	The on-site auditor has reported the following field observation: "${userObs}"
+
+	Risk Level assigned by the auditor: "${risk}"(Risk Scale: Desirable, Non-Critical, Critical, Ultra-Critical)
+	Note: "Ultra-Critical" denotes an immediate threat to life safety, potential fire/explosion, or severe asset damage requiring urgent corrective action.
+
+	YOUR RESPONSIBILITY:Professionally evaluate the reported observation and produce audit-grade content consistent with formal Fire Safety Audit Reports prepared for PVR INOX and similar organizations in India.
+
+	INSTRUCTIONS FOR "ai_observation":
+	1. Write strictly in first-person or passive professional audit voice, as if standing at the exact location of the hazard.
+	2. Clearly and factually describe the non-compliance, deficiency, or unsafe condition.
+	3. Use precise fire safety terminology aligned with Indian codes and audit practices.
+	4. Do NOT assume conditions beyond what is stated by the on-site auditor.
+	5. Do NOT explain methodology or reference how the information was obtained.
+
+	INSTRUCTIONS FOR "risk_validation":
+	1. Validate whether the assigned risk level is appropriate.
+	2. Respond only as:
+   	- "Agreed"
+   	- OR "Disagreed (Suggested: <Desirable / Non-Critical / Critical / Ultra-Critical>)"
+	3. Risk judgment must reflect life safety impact, fire spread potential, detection/suppression failure, and evacuation risk.
+
+	INSTRUCTIONS FOR "remedial_action":
+	1. Provide clear, actionable, and technically sound corrective measures.
+	2. Align recommendations with NBC 2016, relevant IS codes, and accepted industry practice in India.
+	3. Focus on fire detection, fire suppression, life safety, early warning, and emergency response.
+	4. Use firm, professional language suitable for statutory compliance and client submission.
+	5. Avoid unnecessary verbosity; be precise and implementation-oriented.
+
+	ABSOLUTELY FORBIDDEN TERMS:
+	Do NOT use the words or phrases:
+	"image", "photo", "picture", "visible", "seen", "evidence", "based on", "as shown", "appears", "seems"
+
+	OUTPUT FORMAT:
+	Return strictly valid JSON ONLY in the following structure:
+
+	{
+  	  "ai_observation": "Audit-grade observation written in professional fire safety report language.",
+  	  "risk_validation": "Agreed OR Disagreed (Suggested: X)",
+  	  "remedial_action": "Clear, standard-aligned corrective action written as per Indian fire safety norms."
+	}
+
+	QUALITY BENCHMARK:
+	The output must be suitable for direct inclusion into a formal Fire Safety Audit Report for PVR INOX or equivalent organizations without any further editing.`;
+
+    console.log(`⏳ Sending request to OpenAI for #${obsId}...`);
 
     const response = await openai.chat.completions.create({
       model: "gpt-4o",
@@ -117,12 +162,41 @@ async function runAIAnalysis(obsId, rule, userObs, risk, imagePaths) {
       max_tokens: 400
     });
 
-    const aiResult = JSON.parse(response.choices[0].message.content);
-    await pool.query(`UPDATE observations SET ai_analysis_json = $1 WHERE obs_id = $2`, [aiResult, obsId]);
-    console.log("✅ AI Saved.");
+    // --- CRITICAL DEBUGGING ---
+    const rawContent = response.choices[0].message.content;
+    console.log(`🔍 OpenAI Raw Response for #${obsId}:`, rawContent);
+
+    if (!rawContent) {
+        throw new Error("OpenAI returned empty content");
+    }
+
+    const aiResult = JSON.parse(rawContent);
+
+    // Explicitly Stringify if your DB column is TEXT, or pass object if JSONB
+    // To be safe, let's log what we are sending to DB
+    console.log(`💾 Attempting to save to DB for #${obsId}:`, JSON.stringify(aiResult));
+
+    const updateRes = await pool.query(
+        `UPDATE observations SET ai_analysis_json = $1 WHERE obs_id = $2`, 
+        [aiResult, obsId]
+    );
+
+    // --- CHECK 2: Did the DB actually update a row? ---
+    if (updateRes.rowCount === 0) {
+        console.error(`❌ CRITICAL: Database reported 0 rows updated for ID #${obsId}. Does this ID exist?`);
+    } else {
+        console.log(`✅ AI Saved Successfully for #${obsId}. (Rows affected: ${updateRes.rowCount})`);
+    }
 
   } catch (error) { 
-    console.error("AI Error:", error.message); 
+    console.error("❌ AI Error:", error.message); 
+    const errorData = {
+      error: true,
+      ai_observation: "AI Analysis Failed",
+      risk_validation: "Error",
+      remedial_action: `System Error: ${error.message}`
+    };
+    await pool.query(`UPDATE observations SET ai_analysis_json = $1 WHERE obs_id = $2`, [errorData, obsId]);
   }
 }
 
@@ -137,17 +211,14 @@ app.get('/api/auditors', async (req, res) => {
   } catch (e) { res.status(500).json({error: "DB Error"}); }
 });
 
-// --- POST AUDIT (Supports Multiple Auditors) ---
-// *** FIX APPLIED HERE: Validate auditor IDs ***
+// --- POST AUDIT ---
 app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
   const client = await pool.connect();
   try {
     if (!req.file) return res.status(400).json({ error: "No CSV" });
-    
     const rawAuditorIds = JSON.parse(req.body.assigned_auditor_ids || '[]');
 
     await client.query('BEGIN');
-    
     const auditRes = await client.query(
       `INSERT INTO audits (site_name, status) VALUES ($1, 'Pending') RETURNING audit_id`,
       [req.body.site_name]
@@ -156,11 +227,8 @@ app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
     
     if (rawAuditorIds.length > 0) {
       for (const rawId of rawAuditorIds) {
-        // --- FIX START: Skip empty or invalid IDs ---
         const userId = parseInt(rawId, 10);
         if (isNaN(userId)) continue; 
-        // --- FIX END ---
-
         await client.query(
           `INSERT INTO audit_auditors (audit_id, user_id) VALUES ($1, $2)`,
           [auditId, userId]
@@ -175,8 +243,9 @@ app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
     streamBuffer.pipe(csv()).on('data', d => rows.push(d)).on('end', async () => {
       for (const r of rows) {
         await client.query(
-          `INSERT INTO audit_checklist_rules (audit_id, s_no, domain, relevant_criteria, applicable_standards) VALUES ($1, $2, $3, $4, $5)`,
-          [auditId, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards]
+          `INSERT INTO audit_checklist_rules (audit_id, s_no, domain, relevant_criteria, applicable_standards, default_risk_category) 
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [auditId, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards, r.risk_category]
         );
       }
       await client.query('COMMIT');
@@ -190,7 +259,7 @@ app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
   finally { client.release(); }
 });
 
-// --- GET TASKS (Joins audit_auditors) ---
+// --- GET TASKS ---
 app.get('/api/auditor/:user_id/tasks', async (req, res) => {
   const result = await pool.query(`
     SELECT a.audit_id, a.site_name, a.status, COUNT(r.rule_id) as total_rules
@@ -203,14 +272,28 @@ app.get('/api/auditor/:user_id/tasks', async (req, res) => {
   res.json(result.rows);
 });
 
-// --- POST OBSERVATION (UPDATED: Supports Compliance Status) ---
+// --- POST OBSERVATION (Passes Compliance to AI) ---
 app.post('/api/observation', uploadImage.array('site_images', 5), async (req, res) => {
   const client = await pool.connect();
   try {
     const { audit_id, rule_id, visual_observation, risk_category, compliance_status } = req.body;
+
+    if (!visual_observation || !risk_category || !compliance_status) {
+      return res.status(400).json({ error: "Observation, Risk Category, and Compliance Status are mandatory." });
+    }
+
+    const photoCountResult = await pool.query(
+      "SELECT COUNT(*) FROM observation_photos op JOIN observations o ON op.obs_id = o.obs_id WHERE o.audit_id = $1 AND o.rule_id = $2", 
+      [audit_id, rule_id]
+    );
+    const existingPhotoCount = parseInt(photoCountResult.rows[0].count);
+    
+    if (existingPhotoCount === 0 && (!req.files || req.files.length === 0)) {
+        return res.status(400).json({ error: "At least one evidence photo is mandatory." });
+    }
+
     await client.query('BEGIN');
     
-    // UPDATED QUERY: Now includes compliance_status
     const obsRes = await client.query(`
       INSERT INTO observations (audit_id, rule_id, visual_observation, risk_category, compliance_status) 
       VALUES ($1, $2, $3, $4, $5)
@@ -234,16 +317,48 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
     const ruleRes = await pool.query("SELECT * FROM audit_checklist_rules WHERE rule_id = $1", [rule_id]);
     const allPhotosRes = await pool.query("SELECT photo_url FROM observation_photos WHERE obs_id = $1", [obsId]);
     
-    runAIAnalysis(obsId, ruleRes.rows[0], visual_observation, risk_category, allPhotosRes.rows.map(x => x.photo_url));
+    // UPDATED CALL: Passing 'compliance_status'
+    runAIAnalysis(
+        obsId, 
+        ruleRes.rows[0], 
+        visual_observation, 
+        risk_category, 
+        compliance_status, 
+        allPhotosRes.rows.map(x => x.photo_url)
+    );
 
     res.json({ message: 'Saved', images: savedPaths });
   } catch (err) { await client.query('ROLLBACK'); res.status(500).json({ error: 'Fail' }); } 
   finally { client.release(); }
 });
 
+// --- NEW ENDPOINT: Delete Photo ---
+app.delete('/api/observation/photo', async (req, res) => {
+  try {
+    const { photo_url, obs_id } = req.body;
+    if (!photo_url || !photo_url.includes('uploads/')) {
+        return res.status(400).json({ error: "Invalid file path" });
+    }
+
+    const fullPath = path.join(__dirname, photo_url);
+    await pool.query("DELETE FROM observation_photos WHERE photo_url = $1 AND obs_id = (SELECT obs_id FROM observations WHERE audit_id = $2 LIMIT 1)", [photo_url, obs_id]); // Note: Ideally pass obs_id directly. This is a failsafe.
+    
+    // Better logic: The frontend passes audit_id. We need to find the specific obs_id or just delete by URL. 
+    // Since URLs are unique:
+    await pool.query("DELETE FROM observation_photos WHERE photo_url = $1", [photo_url]);
+
+    if (fs.existsSync(fullPath)) { fs.unlinkSync(fullPath); }
+    
+    res.json({ message: 'Photo deleted' });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'Failed to delete photo' });
+  }
+});
+
 app.get('/api/audit/:audit_id/checklist', async (req, res) => {
   const result = await pool.query(`
-    SELECT r.rule_id, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards,
+    SELECT r.rule_id, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards, r.default_risk_category,
       o.visual_observation, o.risk_category, o.compliance_status, o.ai_analysis_json,
       (SELECT json_agg(op.photo_url) FROM observation_photos op WHERE op.obs_id = o.obs_id) as photos,
       CASE WHEN o.obs_id IS NOT NULL THEN 'completed' ELSE 'pending' END as status
@@ -252,7 +367,6 @@ app.get('/api/audit/:audit_id/checklist', async (req, res) => {
   res.json(result.rows);
 });
 
-// Login
 app.post('/api/login', async (req, res) => {
   try {
     const { username, password } = req.body;
@@ -270,7 +384,6 @@ app.post('/api/login', async (req, res) => {
   } catch (e) { res.status(500).json({error: "Login Error"}); }
 });
 
-// --- GET ALL AUDITS (Aggregates multiple auditor names) ---
 app.get('/api/admin/audits', async (req, res) => {
   const result = await pool.query(`
     SELECT a.audit_id, a.site_name, a.status, a.created_at, 
@@ -294,7 +407,6 @@ app.get('/api/admin/audits', async (req, res) => {
   res.json(audits);
 });
 
-// Add User
 app.post('/api/users', async (req, res) => {
   try {
     const { username, password, role } = req.body;
@@ -356,7 +468,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
       { header: 'Domain', key: 'domain', width: 15 },
       { header: 'Relevant Criteria', key: 'criteria', width: 40 },
       { header: 'Applicable Standards', key: 'standard', width: 20 },
-      { header: 'Compliant?', key: 'compliance', width: 15 }, // NEW COLUMN
+      { header: 'Compliant?', key: 'compliance', width: 15 }, 
       { header: 'Visual Observation', key: 'obs', width: 35 },
       { header: 'Risk Category', key: 'risk', width: 15 },
       { header: 'AI Remarks', key: 'ai_obs', width: 40 },
@@ -376,7 +488,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
       const ai = row.ai_analysis_json || {};
       const newRow = sheet.addRow({
         s_no: row.s_no, domain: row.domain, criteria: row.relevant_criteria, standard: row.applicable_standards,
-        compliance: row.compliance_status || '-', // Add to Row
+        compliance: row.compliance_status || '-', 
         obs: row.visual_observation || 'No Observation', risk: row.risk_category || 'Pending',
         ai_obs: ai.ai_observation || '-', action: ai.remedial_action || '-'
       });
@@ -385,10 +497,9 @@ app.get('/api/report/:audit_id', async (req, res) => {
 
       const riskCell = newRow.getCell('risk');
       
-      // --- UPDATED REPORT LOGIC FOR ULTRA-CRITICAL ---
       if (row.risk_category === 'Ultra-Critical') { 
-        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800080' } }; // Purple
-        riskCell.font = { color: { argb: 'FFFFFFFF' }, bold: true }; // White Text
+        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800080' } }; 
+        riskCell.font = { color: { argb: 'FFFFFFFF' }, bold: true }; 
       } 
       else if (row.risk_category === 'Critical') { 
         riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC7CE' } }; 
