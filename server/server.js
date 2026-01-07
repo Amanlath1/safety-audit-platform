@@ -111,11 +111,12 @@ async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths)
 	YOUR RESPONSIBILITY:Professionally evaluate the reported observation and produce audit-grade content consistent with formal Fire Safety Audit Reports prepared for PVR INOX and similar organizations in India.
 
 	INSTRUCTIONS FOR "ai_observation":
-	1. Write strictly in first-person or passive professional audit voice, as if standing at the exact location of the hazard.
+	1. Write strictly in first-person or passive professional audit voice, as if standing at the exact location of the hazard, but don't write standing here or according to observation directly write observation.
 	2. Clearly and factually describe the non-compliance, deficiency, or unsafe condition.
 	3. Use precise fire safety terminology aligned with Indian codes and audit practices.
 	4. Do NOT assume conditions beyond what is stated by the on-site auditor.
 	5. Do NOT explain methodology or reference how the information was obtained.
+	6. Write both risk_validation and remedial_actionindividually in 1 to 2 line max.
 
 	INSTRUCTIONS FOR "risk_validation":
 	1. Validate whether the assigned risk level is appropriate.
