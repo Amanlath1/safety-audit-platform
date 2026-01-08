@@ -305,8 +305,8 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
         
         // Hardcoded AI result for NA
         const naResult = {
-            ai_observation: "Agreed",
-            risk_validation: "Under Mall scope",
+            ai_observation: "Under Mall scope",
+            risk_validation: "Agreed",
             remedial_action: "Under Mall scope"
         };
         
