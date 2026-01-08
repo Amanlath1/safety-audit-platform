@@ -58,7 +58,7 @@ cd safety-audit-platform
 
 ```sql
 -- 1. Users Table (Supports Admin, Auditor, and QE)
-CREATE TABLE users (
+CREATE TABLE public.users (
     user_id SERIAL PRIMARY KEY,
     username VARCHAR(50) NOT NULL UNIQUE,
     password_hash VARCHAR(255) NOT NULL,
@@ -67,54 +67,52 @@ CREATE TABLE users (
 );
 
 -- 2. Audits Table (The Inspection Header)
-CREATE TABLE audits (
+CREATE TABLE public.audits (
     audit_id SERIAL PRIMARY KEY,
     site_name VARCHAR(100) NOT NULL,
-    assigned_qe_id INT REFERENCES users(user_id),
-    status VARCHAR(20) DEFAULT 'Pending', -- Pending, In-Progress, Under Review, Completed
+    assigned_qe_id INT REFERENCES public.users(user_id),
+    status VARCHAR(20) DEFAULT 'Pending',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 3. Audit-Auditor Junction Table (Supports Multiple Auditors per Site)
-CREATE TABLE audit_auditors (
-    audit_id INT REFERENCES audits(audit_id) ON DELETE CASCADE,
-    user_id INT REFERENCES users(user_id) ON DELETE CASCADE,
+-- 3. Audit-Auditor Junction Table
+CREATE TABLE public.audit_auditors (
+    audit_id INT NOT NULL REFERENCES public.audits(audit_id) ON DELETE CASCADE,
+    user_id INT NOT NULL REFERENCES public.users(user_id) ON DELETE CASCADE,
     PRIMARY KEY (audit_id, user_id)
 );
 
--- 4. Checklist Rules (Imported from CSV per audit)
-CREATE TABLE audit_checklist_rules (
+-- 4. Checklist Rules (Includes the new 'areas' column)
+CREATE TABLE public.audit_checklist_rules (
     rule_id SERIAL PRIMARY KEY,
-    audit_id INT REFERENCES audits(audit_id) ON DELETE CASCADE,
+    audit_id INT REFERENCES public.audits(audit_id) ON DELETE CASCADE,
     s_no INT NOT NULL,
     domain VARCHAR(100),
     relevant_criteria TEXT,
-    applicable_standards TEXT
+    applicable_standards TEXT,
+    default_risk_category VARCHAR(20),
+    areas TEXT  -- ✅ Verified from your backup
 );
 
--- 5. Observations (The Findings)
-CREATE TABLE observations (
+-- 5. Observations (Includes Compliance Status)
+CREATE TABLE public.observations (
     obs_id SERIAL PRIMARY KEY,
-    audit_id INT REFERENCES audits(audit_id) ON DELETE CASCADE,
-    rule_id INT REFERENCES audit_checklist_rules(rule_id),
+    audit_id INT REFERENCES public.audits(audit_id) ON DELETE CASCADE,
+    rule_id INT REFERENCES public.audit_checklist_rules(rule_id),
     
-    -- Field Findings
     visual_observation TEXT,
-    compliance_status VARCHAR(10) CHECK (compliance_status IN ('Yes', 'No')), -- NEW: Compliance Status
-    
-    -- Risk Assessment (Updated with Ultra-Critical)
+    compliance_status VARCHAR(10) CHECK (compliance_status IN ('Yes', 'No')),
     risk_category VARCHAR(20) CHECK (risk_category IN ('Desirable', 'Non-Critical', 'Critical', 'Ultra-Critical')),
     
-    -- AI Analysis Data
     ai_analysis_json JSONB,
     
     UNIQUE(audit_id, rule_id)
 );
 
--- 6. Photos (Multi-Image Gallery per Observation)
-CREATE TABLE observation_photos (
+-- 6. Photos Table
+CREATE TABLE public.observation_photos (
     photo_id SERIAL PRIMARY KEY,
-    obs_id INT REFERENCES observations(obs_id) ON DELETE CASCADE,
+    obs_id INT REFERENCES public.observations(obs_id) ON DELETE CASCADE,
     photo_url TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
