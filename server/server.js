@@ -60,9 +60,6 @@ const storageDisk = multer.diskStorage({
 const uploadImage = multer({ storage: storageDisk });
 
 // --- AI BRAIN (Updated to Handle Compliance Logic) ---
-// REPLACE your existing runAIAnalysis function with this:
-
-// --- UPDATED AI BRAIN (Analyzes EVERYTHING - No Skip Logic) ---
 async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths) {
   try {
     console.log(`🤖 AI Processing started for #${obsId} (Status: ${compliance})`);
@@ -80,16 +77,12 @@ async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths)
       return null;
     }).filter(i => i);
 
-    // If no images, we can't really "validate" visually, but we can analyze text if you want.
-    // Usually, we abort if no evidence is provided.
     if (imageContent.length === 0) {
         console.log(`⚠️ No images found for #${obsId}. Aborting AI.`);
         return;
     }
 
     // 2. CONSTRUCT SYSTEM PROMPT
-    // We include the user's claimed Compliance Status so the AI can critique it.
-
 const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expertise in Indian fire safety regulations, including NBC 2016, applicable IS standards, and industry best practices for public assembly occupancies such as cinemas, multiplexes, and malls. You are physically present at the site during the audit.
 
 	DOMAIN: "${rule.domain}"
@@ -109,7 +102,7 @@ const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expe
 	3. Use precise fire safety terminology aligned with Indian codes and audit practices.
 	4. Do NOT assume conditions beyond what is stated by the on-site auditor.
 	5. Do NOT explain methodology or reference how the information was obtained.
-	6. Write both risk_validation and remedial_actionindividually in 1 to 2 line max.
+	6. Write both risk_validation and remedial_actionindividually in 1 to 2 line max, which will be crisp and to the point.
 
 	INSTRUCTIONS FOR "risk_validation":
 	1. Validate whether the assigned risk level is appropriate.
@@ -178,7 +171,6 @@ const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expe
 
   } catch (error) { 
     console.error("❌ AI Error:", error.message); 
-    // Optional: Save error state to DB so frontend sees it failed
   }
 }
 // --- ENDPOINTS ---
@@ -226,7 +218,7 @@ app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
   	  await client.query(
     	    `INSERT INTO audit_checklist_rules (audit_id, s_no, domain, relevant_criteria, applicable_standards, default_risk_category, areas) 
      	    VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-    	    [auditId, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards, r.risk_category, r.areas] // Added r.areas
+    	    [auditId, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards, r.risk_category, r.areas] 
   	  );
 	}
 
@@ -258,24 +250,34 @@ app.get('/api/auditor/:user_id/tasks', async (req, res) => {
 app.post('/api/observation', uploadImage.array('site_images', 5), async (req, res) => {
   const client = await pool.connect();
   try {
-    const { audit_id, rule_id, visual_observation, risk_category, compliance_status } = req.body;
+    let { audit_id, rule_id, visual_observation, risk_category, compliance_status } = req.body;
+    const isNA = compliance_status === 'NA';
 
-    if (!visual_observation || !risk_category || !compliance_status) {
-      return res.status(400).json({ error: "Observation, Risk Category, and Compliance Status are mandatory." });
-    }
-
-    const photoCountResult = await pool.query(
-      "SELECT COUNT(*) FROM observation_photos op JOIN observations o ON op.obs_id = o.obs_id WHERE o.audit_id = $1 AND o.rule_id = $2", 
-      [audit_id, rule_id]
-    );
-    const existingPhotoCount = parseInt(photoCountResult.rows[0].count);
-    
-    if (existingPhotoCount === 0 && (!req.files || req.files.length === 0)) {
-        return res.status(400).json({ error: "At least one evidence photo is mandatory." });
+    // 1. Validation Logic
+    if (isNA) {
+        // If NA, default observation text if missing
+        if (!visual_observation) visual_observation = "Not Applicable";
+    } else {
+        // Strict Validation for Normal Cases
+        if (!visual_observation || !risk_category || !compliance_status) {
+            return res.status(400).json({ error: "Observation, Risk Category, and Compliance Status are mandatory." });
+        }
+        
+        // Photo Validation
+        const photoCountResult = await pool.query(
+          "SELECT COUNT(*) FROM observation_photos op JOIN observations o ON op.obs_id = o.obs_id WHERE o.audit_id = $1 AND o.rule_id = $2", 
+          [audit_id, rule_id]
+        );
+        const existingPhotoCount = parseInt(photoCountResult.rows[0].count);
+        
+        if (existingPhotoCount === 0 && (!req.files || req.files.length === 0)) {
+            return res.status(400).json({ error: "At least one evidence photo is mandatory." });
+        }
     }
 
     await client.query('BEGIN');
     
+    // 2. Insert Observation
     const obsRes = await client.query(`
       INSERT INTO observations (audit_id, rule_id, visual_observation, risk_category, compliance_status) 
       VALUES ($1, $2, $3, $4, $5)
@@ -288,6 +290,7 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
     );
     const obsId = obsRes.rows[0].obs_id;
 
+    // 3. Save Photos (if any)
     const savedPaths = [];
     for (const file of (req.files || [])) {
       const p = `uploads/${path.basename(file.path)}`;
@@ -296,21 +299,42 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
     }
     await client.query('COMMIT');
 
-    const ruleRes = await pool.query("SELECT * FROM audit_checklist_rules WHERE rule_id = $1", [rule_id]);
-    const allPhotosRes = await pool.query("SELECT photo_url FROM observation_photos WHERE obs_id = $1", [obsId]);
-    
-    // UPDATED CALL: Passing 'compliance_status'
-    runAIAnalysis(
-        obsId, 
-        ruleRes.rows[0], 
-        visual_observation, 
-        risk_category, 
-        compliance_status, 
-        allPhotosRes.rows.map(x => x.photo_url)
-    );
+    // 4. AI Logic
+    if (isNA) {
+        console.log(`⏩ Skipping AI for #${obsId} (Status: NA). Inserting default values.`);
+        
+        // Hardcoded AI result for NA
+        const naResult = {
+            ai_observation: "Agreed",
+            risk_validation: "Under Mall scope",
+            remedial_action: "Under Mall scope"
+        };
+        
+        await pool.query(
+            "UPDATE observations SET ai_analysis_json = $1 WHERE obs_id = $2", 
+            [naResult, obsId]
+        );
+    } else {
+        // Run Real AI
+        const ruleRes = await pool.query("SELECT * FROM audit_checklist_rules WHERE rule_id = $1", [rule_id]);
+        const allPhotosRes = await pool.query("SELECT photo_url FROM observation_photos WHERE obs_id = $1", [obsId]);
+        
+        runAIAnalysis(
+            obsId, 
+            ruleRes.rows[0], 
+            visual_observation, 
+            risk_category, 
+            compliance_status, 
+            allPhotosRes.rows.map(x => x.photo_url)
+        );
+    }
 
     res.json({ message: 'Saved', images: savedPaths });
-  } catch (err) { await client.query('ROLLBACK'); res.status(500).json({ error: 'Fail' }); } 
+  } catch (err) { 
+      await client.query('ROLLBACK'); 
+      console.error(err);
+      res.status(500).json({ error: 'Fail' }); 
+  } 
   finally { client.release(); }
 });
 
@@ -323,10 +347,6 @@ app.delete('/api/observation/photo', async (req, res) => {
     }
 
     const fullPath = path.join(__dirname, photo_url);
-    await pool.query("DELETE FROM observation_photos WHERE photo_url = $1 AND obs_id = (SELECT obs_id FROM observations WHERE audit_id = $2 LIMIT 1)", [photo_url, obs_id]); // Note: Ideally pass obs_id directly. This is a failsafe.
-    
-    // Better logic: The frontend passes audit_id. We need to find the specific obs_id or just delete by URL. 
-    // Since URLs are unique:
     await pool.query("DELETE FROM observation_photos WHERE photo_url = $1", [photo_url]);
 
     if (fs.existsSync(fullPath)) { fs.unlinkSync(fullPath); }
@@ -437,7 +457,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
   try {
     const { audit_id } = req.params;
     
-    // 1. Fetch Data (Added r.areas to SELECT)
+    // 1. Fetch Data
     const auditInfo = await pool.query("SELECT * FROM audits WHERE audit_id = $1", [audit_id]);
     const obsRes = await pool.query(`
       SELECT r.s_no, r.domain, r.areas, r.relevant_criteria, r.applicable_standards,

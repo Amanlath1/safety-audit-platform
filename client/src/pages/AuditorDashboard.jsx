@@ -302,7 +302,7 @@ export default function AuditorDashboard() {
   );
 }
 
-// --- UPDATED CHECKLIST ITEM (With Area & Compliance Buttons) ---
+// --- UPDATED CHECKLIST ITEM (Supports NA) ---
 function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
   const [isOpen, setIsOpen] = useState(false);
   const [risk, setRisk] = useState(item.risk_category || item.default_risk_category || 'Desirable');
@@ -320,10 +320,22 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
   }, [item]);
 
   const handleSubmit = () => {
+    const isNA = compliance === 'NA';
     const hasPhoto = (item.photos && item.photos.length > 0) || newFiles.length > 0;
-    // Validation
-    if (!obs || !compliance || !hasPhoto) return alert("Observation, Compliance, and Photo are mandatory.");
-    onSubmit(item.rule_id, obs, risk, compliance, newFiles);
+    
+    // VALIDATION LOGIC
+    if (!isNA) {
+        // Strict validation for Yes/No
+        if (!obs || !compliance || !hasPhoto) return alert("Observation, Compliance, and Photo are mandatory.");
+    } else {
+        // Loose validation for NA
+        if (!compliance) return alert("Compliance Status is mandatory.");
+    }
+    
+    // Default observation text if NA and empty
+    const finalObs = (isNA && !obs) ? "Not Applicable" : obs;
+
+    onSubmit(item.rule_id, finalObs, risk, compliance, newFiles);
     setIsOpen(false);
   };
 
@@ -339,6 +351,14 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
   };
 
   const getImageUrl = (path) => path.startsWith('blob:') ? path : `${api.defaults.baseURL.replace('/api', '')}/${path}`;
+
+  // Helper for button styling
+  const getComplianceStyle = (c) => {
+      if (compliance !== c) return 'bg-white text-gray-600 hover:bg-gray-50';
+      if (c === 'Yes') return 'bg-green-600 text-white border-green-600 shadow-md';
+      if (c === 'No') return 'bg-red-600 text-white border-red-600 shadow-md';
+      if (c === 'NA') return 'bg-gray-600 text-white border-gray-600 shadow-md'; // Grey for NA
+  };
 
   return (
     <div className={`bg-white rounded shadow-sm border ${item.status === 'completed' ? 'border-green-500' : 'border-gray-200'}`}>
@@ -361,7 +381,7 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
       {isOpen && (
         <div className="p-4 pt-0 space-y-4 animate-in fade-in slide-in-from-top-2 duration-200">
             
-            {/* AREA & STANDARD INFO (UPDATED) */}
+            {/* AREA & STANDARD INFO */}
             <div className="flex flex-col sm:flex-row gap-2">
                 <div className="bg-blue-50 p-2 text-xs text-blue-800 rounded border border-blue-100 flex-1">
                     <strong>Standard:</strong> {item.applicable_standards}
@@ -371,19 +391,15 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
                 </div>
             </div>
             
-            {/* COMPLIANCE BUTTONS (Restored) */}
+            {/* COMPLIANCE BUTTONS (Included NA) */}
             <div>
                 <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Compliance Status</label>
                 <div className="flex gap-2">
-                    {['Yes','No'].map(c => (
+                    {['Yes','No', 'NA'].map(c => (
                         <button 
                             key={c} 
                             onClick={() => setCompliance(c)} 
-                            className={`flex-1 py-2.5 text-sm font-semibold border rounded-lg transition-all active:scale-95 ${
-                                compliance === c 
-                                ? (c === 'Yes' ? 'bg-green-600 text-white border-green-600 shadow-md' : 'bg-red-600 text-white border-red-600 shadow-md') 
-                                : 'bg-white text-gray-600 hover:bg-gray-50'
-                            }`}
+                            className={`flex-1 py-2.5 text-sm font-semibold border rounded-lg transition-all active:scale-95 ${getComplianceStyle(c)}`}
                         >
                             {c}
                         </button>
@@ -413,19 +429,19 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
 
             {/* OBSERVATION INPUT */}
             <div>
-                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Observation</label>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Observation {compliance==='NA' ? '(Optional)' : ''}</label>
                 <textarea 
                     value={obs} 
                     onChange={e => setObs(e.target.value)} 
                     className="w-full border border-gray-300 p-3 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" 
                     rows="3"
-                    placeholder="Describe the issue found..." 
+                    placeholder={compliance === 'NA' ? "Optional for NA" : "Describe the issue found..."} 
                 />
             </div>
 
             {/* EVIDENCE PHOTOS */}
             <div>
-                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Evidence Photos</label>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Evidence Photos {compliance==='NA' ? '(Optional)' : ''}</label>
                 <div className="flex gap-2 overflow-x-auto py-2 px-1">
                     {/* Display Existing Photos */}
                     {(item.photos || []).map((url, i) => (
