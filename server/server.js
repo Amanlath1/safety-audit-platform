@@ -14,7 +14,7 @@ const fs = require('fs');
 const ExcelJS = require('exceljs');
 const OpenAI = require('openai');
 const bcrypt = require('bcrypt');
-
+const { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, ImageRun, AlignmentType, HeadingLevel, VerticalAlign, PageOrientation } = require('docx');
 const app = express();
 const port = process.env.PORT || 5000;
 
@@ -451,9 +451,13 @@ app.get('/api/admin/audit/:audit_id', async (req, res) => {
   res.json({ audit: auditRes.rows[0], checklist: obsRes.rows });
 });
 
+// --- UPDATED WORD REPORT (9 Individual Columns) ---
 app.get('/api/report/:audit_id', async (req, res) => {
   try {
     const { audit_id } = req.params;
+    
+    // 1. Fetch Data
+    const auditInfo = await pool.query("SELECT * FROM audits WHERE audit_id = $1", [audit_id]);
     const obsRes = await pool.query(`
       SELECT r.s_no, r.domain, r.relevant_criteria, r.applicable_standards,
              o.visual_observation, o.risk_category, o.compliance_status, o.ai_analysis_json,
@@ -461,80 +465,122 @@ app.get('/api/report/:audit_id', async (req, res) => {
       FROM audit_checklist_rules r LEFT JOIN observations o ON r.rule_id = o.rule_id
       WHERE r.audit_id = $1 ORDER BY r.s_no ASC`, [audit_id]);
 
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('Audit Findings');
-    
-    sheet.columns = [
-      { header: 'S No.', key: 's_no', width: 6 },
-      { header: 'Domain', key: 'domain', width: 15 },
-      { header: 'Relevant Criteria', key: 'criteria', width: 40 },
-      { header: 'Applicable Standards', key: 'standard', width: 20 },
-      { header: 'Compliant?', key: 'compliance', width: 15 }, 
-      { header: 'Visual Observation', key: 'obs', width: 35 },
-      { header: 'Risk Category', key: 'risk', width: 15 },
-      { header: 'AI Remarks', key: 'ai_obs', width: 40 },
-      { header: 'Remedial Action', key: 'action', width: 35 },
-      { header: 'Evidence 1', key: 'img1', width: 18 },
-      { header: 'Evidence 2', key: 'img2', width: 18 },
-      { header: 'Evidence 3', key: 'img3', width: 18 }
-    ];
-    
-    const headerRow = sheet.getRow(1);
-    headerRow.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
-    headerRow.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF2c3e50' } };
-    headerRow.alignment = { vertical: 'middle', horizontal: 'center' };
-    headerRow.height = 30;
+    const audit = auditInfo.rows[0];
 
-    for (const row of obsRes.rows) {
-      const ai = row.ai_analysis_json || {};
-      const newRow = sheet.addRow({
-        s_no: row.s_no, domain: row.domain, criteria: row.relevant_criteria, standard: row.applicable_standards,
-        compliance: row.compliance_status || '-', 
-        obs: row.visual_observation || 'No Observation', risk: row.risk_category || 'Pending',
-        ai_obs: ai.ai_observation || '-', action: ai.remedial_action || '-'
-      });
-      newRow.alignment = { vertical: 'middle', wrapText: true };
-      newRow.height = 100;
+    // 2. Build Document (Landscape Mode)
+    const doc = new Document({
+      sections: [{
+        properties: {
+          page: {
+            size: {
+              orientation: PageOrientation.LANDSCAPE, // Rotates page to fit 9 columns
+            },
+          },
+        },
+        children: [
+          new Paragraph({
+            text: `SAFETY AUDIT REPORT: ${audit.site_name}`,
+            heading: HeadingLevel.HEADING_1,
+            alignment: AlignmentType.CENTER,
+          }),
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [
+              new TextRun({ text: `Audit ID: ${audit_id} | Date: ${new Date().toLocaleDateString()}`, break: 1 }),
+            ],
+            spacing: { after: 200 }
+          }),
 
-      const riskCell = newRow.getCell('risk');
-      
-      if (row.risk_category === 'Ultra-Critical') { 
-        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF800080' } }; 
-        riskCell.font = { color: { argb: 'FFFFFFFF' }, bold: true }; 
-      } 
-      else if (row.risk_category === 'Critical') { 
-        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC7CE' } }; 
-        riskCell.font = { color: { argb: 'FF9C0006' } }; 
-      } 
-      else if (row.risk_category === 'Non-Critical') { 
-        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFEB9C' } }; 
-        riskCell.font = { color: { argb: 'FF9C5700' } }; 
-      }
-      else if (row.risk_category === 'Desirable') { 
-        riskCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC6EFCE' } }; 
-        riskCell.font = { color: { argb: 'FF006100' } }; 
-      }
+          // 3. The 9-Column Table
+          new Table({
+            width: { size: 100, type: WidthType.PERCENTAGE },
+            rows: [
+              // --- HEADER ROW ---
+              new TableRow({
+                tableHeader: true,
+                children: [
+                  new TableCell({ children: [new Paragraph({ text: "Domain", bold: true })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Criteria", bold: true })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Standards", bold: true })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Compliant", bold: true })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Visual Obs", bold: true })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Risk", bold: true })] }),
+                  new TableCell({ children: [new Paragraph({ text: "AI Obs", bold: true })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Action", bold: true })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Evidence", bold: true })] }),
+                ],
+              }),
 
-      const photos = row.photos || [];
-      photos.forEach((photoUrl, index) => {
-        if (index > 2) return; 
-        try {
-          const absoluteImgPath = path.join(__dirname, photoUrl);
-          if (fs.existsSync(absoluteImgPath)) {
-            const imageId = workbook.addImage({ filename: absoluteImgPath, extension: 'jpeg' });
-            sheet.addImage(imageId, { tl: { col: 9 + index, row: newRow.number - 1 }, ext: { width: 120, height: 100 }, editAs: 'oneCell' });
-          }
-        } catch (e) { console.log("Image error:", photoUrl); }
-      });
-    }
+              // --- DATA ROWS ---
+              ...obsRes.rows.map(row => {
+                const ai = row.ai_analysis_json || {};
+                
+                // Prepare Photos
+                const photoElements = (row.photos || []).map(photoUrl => {
+                  const absPath = path.join(__dirname, photoUrl);
+                  if (fs.existsSync(absPath)) {
+                    return new Paragraph({
+                      children: [
+                        new ImageRun({
+                          data: fs.readFileSync(absPath),
+                          transformation: { width: 90, height: 70 }, // Small thumbnail size
+                        })
+                      ],
+                      spacing: { after: 50 }
+                    });
+                  }
+                  return null;
+                }).filter(p => p !== null);
 
-    sheet.eachRow((row) => { row.eachCell((cell) => { cell.border = { top: {style:'thin'}, left: {style:'thin'}, bottom: {style:'thin'}, right: {style:'thin'} }; }); });
+                // Define Risk Color
+                let riskColor = "000000"; // Black
+                if (row.risk_category === 'Ultra-Critical') riskColor = "800080"; // Purple
+                else if (row.risk_category === 'Critical') riskColor = "FF0000"; // Red
+                else if (row.risk_category === 'Non-Critical') riskColor = "FFA500"; // Orange
 
-    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=Safety_Audit_Report_${audit_id}.xlsx`);
-    await workbook.xlsx.write(res);
-    res.end();
-  } catch (err) { console.error(err); res.status(500).send('Error generating report'); }
+                return new TableRow({
+                  children: [
+                    new TableCell({ children: [new Paragraph(row.domain || '-')] }),
+                    new TableCell({ children: [new Paragraph(row.relevant_criteria || '-')] }),
+                    new TableCell({ children: [new Paragraph(row.applicable_standards || '-')] }),
+                    new TableCell({ children: [new Paragraph({ 
+                        text: row.compliance_status || '-', 
+                        bold: true, 
+                        color: row.compliance_status === 'No' ? "FF0000" : "008000" 
+                    })] }),
+                    new TableCell({ children: [new Paragraph(row.visual_observation || '-')] }),
+                    new TableCell({ children: [new Paragraph({ 
+                        text: row.risk_category || '-', 
+                        bold: true, 
+                        color: riskColor 
+                    })] }),
+                    new TableCell({ children: [new Paragraph(ai.ai_observation || '-')] }),
+                    new TableCell({ children: [new Paragraph({
+                        text: ai.remedial_action || '-',
+                        color: "C00000"
+                    })] }),
+                    new TableCell({ 
+                        children: photoElements.length > 0 ? photoElements : [new Paragraph("-")],
+                        verticalAlign: VerticalAlign.CENTER
+                    }),
+                  ],
+                });
+              }),
+            ],
+          }),
+        ],
+      }],
+    });
+
+    const buffer = await Packer.toBuffer(doc);
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+    res.setHeader('Content-Disposition', `attachment; filename=Safety_Audit_${audit_id}.docx`);
+    res.send(buffer);
+
+  } catch (err) {
+    console.error("Word Export Error:", err);
+    res.status(500).send('Error generating Word report');
+  }
 });
 
 app.put('/api/observation/:obs_id/ai', async (req, res) => {
