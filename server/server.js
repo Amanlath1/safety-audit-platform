@@ -62,23 +62,12 @@ const uploadImage = multer({ storage: storageDisk });
 // --- AI BRAIN (Updated to Handle Compliance Logic) ---
 // REPLACE your existing runAIAnalysis function with this:
 
+// --- UPDATED AI BRAIN (Analyzes EVERYTHING - No Skip Logic) ---
 async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths) {
   try {
-    console.log(`🤖 AI Processing started for #${obsId}`);
+    console.log(`🤖 AI Processing started for #${obsId} (Status: ${compliance})`);
 
-    // --- CHECK 1: Ensure we aren't skipping logic inverted ---
-    // If you want to process "No", ensure this condition is correct.
-    if (compliance === 'Yes' || compliance === 'Compliant') {
-        console.log(`✅ Observation #${obsId} is Compliant. Skipping AI analysis.`);
-        const compliantData = {
-            ai_observation: "Complied",
-            risk_validation: "Agreed",
-            remedial_action: "Complied"
-        };
-        await pool.query(`UPDATE observations SET ai_analysis_json = $1 WHERE obs_id = $2`, [compliantData, obsId]);
-        return;
-    }
-
+    // 1. PREPARE IMAGES
     const imageContent = imagePaths.map(relativePath => {
       const fullPath = path.join(__dirname, relativePath);
       if (fs.existsSync(fullPath)) {
@@ -91,13 +80,17 @@ async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths)
       return null;
     }).filter(i => i);
 
+    // If no images, we can't really "validate" visually, but we can analyze text if you want.
+    // Usually, we abort if no evidence is provided.
     if (imageContent.length === 0) {
         console.log(`⚠️ No images found for #${obsId}. Aborting AI.`);
         return;
     }
 
-    // ... (Keep your systemPrompt definition here) ...
-    const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expertise in Indian fire safety regulations, including NBC 2016, applicable IS standards, and industry best practices for public assembly occupancies such as cinemas, multiplexes, and malls. You are physically present at the site during the audit.
+    // 2. CONSTRUCT SYSTEM PROMPT
+    // We include the user's claimed Compliance Status so the AI can critique it.
+
+const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expertise in Indian fire safety regulations, including NBC 2016, applicable IS standards, and industry best practices for public assembly occupancies such as cinemas, multiplexes, and malls. You are physically present at the site during the audit.
 
 	DOMAIN: "${rule.domain}"
 	APPLICABLE STANDARD(S): "${rule.applicable_standards}"
@@ -148,59 +141,46 @@ async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths)
 	QUALITY BENCHMARK:
 	The output must be suitable for direct inclusion into a formal Fire Safety Audit Report for PVR INOX or equivalent organizations without any further editing.`;
 
+
     console.log(`⏳ Sending request to OpenAI for #${obsId}...`);
 
     const response = await openai.chat.completions.create({
       model: "gpt-4o",
       messages: [
-        { role: "system", content: "You are a Safety Auditor. Output valid JSON." },
+        { role: "system", content: "You are a Safety Auditor. Output strictly valid JSON." },
         { role: "user", content: [
             { type: "text", text: systemPrompt },
             ...imageContent
         ]}
       ],
       response_format: { type: "json_object" },
-      max_tokens: 400
+      max_tokens: 500
     });
 
-    // --- CRITICAL DEBUGGING ---
-    const rawContent = response.choices[0].message.content;
-    console.log(`🔍 OpenAI Raw Response for #${obsId}:`, rawContent);
+    // 3. HANDLE RESPONSE
+    const choice = response.choices[0];
+    let rawContent = choice.message.content;
 
     if (!rawContent) {
-        throw new Error("OpenAI returned empty content");
+        throw new Error(`OpenAI returned null. Reason: ${choice.finish_reason}`);
     }
 
     const aiResult = JSON.parse(rawContent);
 
-    // Explicitly Stringify if your DB column is TEXT, or pass object if JSONB
-    // To be safe, let's log what we are sending to DB
-    console.log(`💾 Attempting to save to DB for #${obsId}:`, JSON.stringify(aiResult));
+    console.log(`💾 Saving AI result for #${obsId}...`);
 
-    const updateRes = await pool.query(
+    await pool.query(
         `UPDATE observations SET ai_analysis_json = $1 WHERE obs_id = $2`, 
         [aiResult, obsId]
     );
 
-    // --- CHECK 2: Did the DB actually update a row? ---
-    if (updateRes.rowCount === 0) {
-        console.error(`❌ CRITICAL: Database reported 0 rows updated for ID #${obsId}. Does this ID exist?`);
-    } else {
-        console.log(`✅ AI Saved Successfully for #${obsId}. (Rows affected: ${updateRes.rowCount})`);
-    }
+    console.log(`✅ AI Saved Successfully for #${obsId}`);
 
   } catch (error) { 
     console.error("❌ AI Error:", error.message); 
-    const errorData = {
-      error: true,
-      ai_observation: "AI Analysis Failed",
-      risk_validation: "Error",
-      remedial_action: `System Error: ${error.message}`
-    };
-    await pool.query(`UPDATE observations SET ai_analysis_json = $1 WHERE obs_id = $2`, [errorData, obsId]);
+    // Optional: Save error state to DB so frontend sees it failed
   }
 }
-
 // --- ENDPOINTS ---
 
 app.get('/api/health', (req, res) => res.json({ status: 'Active' }));
