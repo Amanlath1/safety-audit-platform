@@ -56,6 +56,7 @@ export default function QEAuditView() {
           <thead className="bg-gray-50 border-b border-gray-200 text-xs font-bold text-gray-500 uppercase">
             <tr>
               <th className="px-6 py-4 w-12">No</th>
+	      <th className="px-6 py-4 w-1/5">Area</th>
               <th className="px-6 py-4 w-1/5">Criteria</th>
               <th className="px-6 py-4 w-1/5">Auditor Findings</th>
               <th className="px-6 py-4 w-1/3 bg-indigo-50/50 text-indigo-700">AI / QE Assessment</th>
@@ -107,6 +108,9 @@ function QEObservationRow({ item, onSave, onZoom }) {
   return (
     <tr className={isEditing ? "bg-indigo-50 transition duration-300" : "hover:bg-gray-50 transition duration-300"}>
       <td className="px-6 py-4 text-sm text-gray-400 font-bold">{item.s_no}</td>
+      <td className="px-6 py-4 text-sm font-medium text-purple-700">
+        {item.areas}
+      </td>
       <td className="px-6 py-4 text-sm font-medium">
         {item.relevant_criteria}
         <div className="text-xs text-gray-400 mt-1">{item.domain}</div>

@@ -194,18 +194,15 @@ export default function AuditorDashboard() {
     }
   };
 
-  // --- UPDATED FINALIZE HANDLER (BLOCKS INCOMPLETE) ---
+  // --- FINALIZE HANDLER ---
   const handleFinalize = async () => {
-      // 1. Block if offline items exist
       if (pendingSync > 0) return alert("Please sync offline items first!");
 
-      // 2. Block if any checklist item is not completed
       const pendingCount = checklist.filter(i => i.status !== 'completed').length;
       if (pendingCount > 0) {
-          return alert(`Cannot finalize! You have ${pendingCount} pending observations. Please complete all items before submitting.`);
+          return alert(`Cannot finalize! You have ${pendingCount} pending observations.`);
       }
 
-      // 3. Confirm submission
       if(!window.confirm("Are you sure you want to submit this audit? This cannot be undone.")) return;
       
       try {
@@ -217,7 +214,6 @@ export default function AuditorDashboard() {
   };
 
   const completedCount = checklist.filter(i => i.status === 'completed').length;
-  const progressPercent = checklist.length > 0 ? Math.round((completedCount / checklist.length) * 100) : 0;
 
   return (
     <div className="min-h-screen bg-gray-100 pb-24">
@@ -289,7 +285,6 @@ export default function AuditorDashboard() {
                 />
             ))}
             <div className="fixed bottom-0 left-0 w-full p-4 bg-white border-t">
-                {/* Button is disabled visually if incomplete, but handleFinalize also blocks logic */}
                 <button 
                     onClick={handleFinalize} 
                     className={`w-full py-3 rounded font-bold transition-colors ${
@@ -307,7 +302,7 @@ export default function AuditorDashboard() {
   );
 }
 
-// --- UPDATED CHECKLIST ITEM (With Headings) ---
+// --- UPDATED CHECKLIST ITEM (With Area & Compliance Buttons) ---
 function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
   const [isOpen, setIsOpen] = useState(false);
   const [risk, setRisk] = useState(item.risk_category || item.default_risk_category || 'Desirable');
@@ -326,6 +321,7 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
 
   const handleSubmit = () => {
     const hasPhoto = (item.photos && item.photos.length > 0) || newFiles.length > 0;
+    // Validation
     if (!obs || !compliance || !hasPhoto) return alert("Observation, Compliance, and Photo are mandatory.");
     onSubmit(item.rule_id, obs, risk, compliance, newFiles);
     setIsOpen(false);
@@ -346,74 +342,148 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
 
   return (
     <div className={`bg-white rounded shadow-sm border ${item.status === 'completed' ? 'border-green-500' : 'border-gray-200'}`}>
-      <div onClick={() => setIsOpen(!isOpen)} className="p-4 flex justify-between items-start cursor-pointer">
+      
+      {/* 1. Header (Always Visible) */}
+      <div onClick={() => setIsOpen(!isOpen)} className="p-4 flex justify-between items-start cursor-pointer hover:bg-gray-50 transition">
         <div className="flex gap-3">
-            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${item.status==='completed'?'bg-green-500 text-white':'bg-gray-200'}`}>{item.s_no}</div>
-            <div><p className="font-medium text-sm leading-snug">{item.relevant_criteria}</p></div>
+            <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${item.status==='completed'?'bg-green-500 text-white':'bg-gray-200 text-gray-600'}`}>
+              {item.s_no}
+            </div>
+            <div>
+              <p className="font-medium text-sm leading-snug text-gray-900">{item.relevant_criteria}</p>
+              {item.status === 'completed' && <span className="text-[10px] text-green-600 font-bold uppercase tracking-wider">Completed</span>}
+            </div>
         </div>
-        {isOpen ? <ChevronUp size={20}/> : <ChevronDown size={20}/>}
+        {isOpen ? <ChevronUp size={20} className="text-gray-400"/> : <ChevronDown size={20} className="text-gray-400"/>}
       </div>
 
+      {/* 2. Expanded Form */}
       {isOpen && (
-        <div className="p-4 pt-0 space-y-4">
-            <div className="bg-blue-50 p-2 text-sm text-blue-800 rounded"><strong>Standard:</strong> {item.applicable_standards}</div>
+        <div className="p-4 pt-0 space-y-4 animate-in fade-in slide-in-from-top-2 duration-200">
             
-            {/* COMPLIANCE SECTION WITH HEADING */}
+            {/* AREA & STANDARD INFO (UPDATED) */}
+            <div className="flex flex-col sm:flex-row gap-2">
+                <div className="bg-blue-50 p-2 text-xs text-blue-800 rounded border border-blue-100 flex-1">
+                    <strong>Standard:</strong> {item.applicable_standards}
+                </div>
+                <div className="bg-purple-50 p-2 text-xs text-purple-800 rounded border border-purple-100 flex-1">
+                    <strong>Area:</strong> {item.areas || "General"}
+                </div>
+            </div>
+            
+            {/* COMPLIANCE BUTTONS (Restored) */}
             <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Compliance Status</label>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Compliance Status</label>
                 <div className="flex gap-2">
-                    {['Yes','No'].map(c => <button key={c} onClick={()=>setCompliance(c)} className={`flex-1 py-2 border rounded ${compliance===c?'bg-slate-800 text-white':'bg-white'}`}>{c}</button>)}
+                    {['Yes','No'].map(c => (
+                        <button 
+                            key={c} 
+                            onClick={() => setCompliance(c)} 
+                            className={`flex-1 py-2.5 text-sm font-semibold border rounded-lg transition-all active:scale-95 ${
+                                compliance === c 
+                                ? (c === 'Yes' ? 'bg-green-600 text-white border-green-600 shadow-md' : 'bg-red-600 text-white border-red-600 shadow-md') 
+                                : 'bg-white text-gray-600 hover:bg-gray-50'
+                            }`}
+                        >
+                            {c}
+                        </button>
+                    ))}
                 </div>
             </div>
 
-            {/* RISK SECTION WITH HEADING */}
+            {/* RISK BUTTONS */}
             <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Risk Level</label>
+                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Risk Level</label>
                 <div className="grid grid-cols-2 gap-2">
-                    {['Desirable','Non-Critical','Critical','Ultra-Critical'].map(r => <button key={r} onClick={()=>setRisk(r)} className={`py-1 text-xs border rounded ${risk===r?'bg-blue-600 text-white':'bg-white'}`}>{r}</button>)}
+                    {['Desirable','Non-Critical','Critical','Ultra-Critical'].map(r => (
+                        <button 
+                            key={r} 
+                            onClick={() => setRisk(r)} 
+                            className={`py-2 text-xs font-medium border rounded transition-all ${
+                                risk === r 
+                                ? 'bg-slate-800 text-white border-slate-800 shadow-md' 
+                                : 'bg-white text-gray-500 hover:bg-gray-50'
+                            }`}
+                        >
+                            {r}
+                        </button>
+                    ))}
                 </div>
             </div>
 
+            {/* OBSERVATION INPUT */}
             <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Observation</label>
-                <textarea value={obs} onChange={e=>setObs(e.target.value)} className="w-full border p-2 rounded" placeholder="Type observation here..." />
+                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Observation</label>
+                <textarea 
+                    value={obs} 
+                    onChange={e => setObs(e.target.value)} 
+                    className="w-full border border-gray-300 p-3 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" 
+                    rows="3"
+                    placeholder="Describe the issue found..." 
+                />
             </div>
 
+            {/* EVIDENCE PHOTOS */}
             <div>
-                <label className="block text-xs font-bold text-gray-500 uppercase mb-1">Evidence Photos</label>
-                <div className="flex gap-2 overflow-x-auto py-2">
-                    {/* EXISTING PHOTOS */}
+                <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Evidence Photos</label>
+                <div className="flex gap-2 overflow-x-auto py-2 px-1">
+                    {/* Display Existing Photos */}
                     {(item.photos || []).map((url, i) => (
-                        <div key={url} className="relative flex-shrink-0 w-20 h-20">
-                            <img src={getImageUrl(url)} onClick={() => onZoom(getImageUrl(url))} className="w-full h-full object-cover rounded border" />
-                            <button onClick={(e) => { e.stopPropagation(); onDeletePhoto(item.rule_id, url, url.startsWith('blob:')); }} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 shadow z-10"><X size={12}/></button>
+                        <div key={url} className="relative flex-shrink-0 w-20 h-20 group">
+                            <img 
+                                src={getImageUrl(url)} 
+                                onClick={() => onZoom(getImageUrl(url))} 
+                                className="w-full h-full object-cover rounded-lg border border-gray-200 shadow-sm" 
+                                alt="evidence"
+                            />
+                            <button 
+                                onClick={(e) => { e.stopPropagation(); onDeletePhoto(item.rule_id, url, url.startsWith('blob:')); }} 
+                                className="absolute -top-2 -right-2 bg-white text-red-500 rounded-full p-1 shadow-md border border-gray-100"
+                            >
+                                <X size={14}/>
+                            </button>
                         </div>
                     ))}
                     
-                    {/* NEW PREVIEWS */}
+                    {/* Display New Previews */}
                     {previews.map((url, i) => (
                         <div key={i} className="relative flex-shrink-0 w-20 h-20">
-                            <img src={url} className="w-full h-full object-cover rounded border border-blue-500" />
-                            <button onClick={()=>removeNewFile(i)} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1"><X size={12}/></button>
+                            <img src={url} className="w-full h-full object-cover rounded-lg border-2 border-blue-500 shadow-sm" alt="new" />
+                            <button 
+                                onClick={() => removeNewFile(i)} 
+                                className="absolute -top-2 -right-2 bg-white text-red-500 rounded-full p-1 shadow-md border border-gray-100"
+                            >
+                                <X size={14}/>
+                            </button>
                         </div>
                     ))}
 
-                    <label className="w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded cursor-pointer bg-gray-50 hover:bg-gray-100">
+                    {/* Camera Button */}
+                    <label className="flex-shrink-0 w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg cursor-pointer bg-gray-50 hover:bg-blue-50 hover:border-blue-300 transition-colors">
                         <input type="file" accept="image/*" capture="environment" onChange={handleFileChange} className="hidden" />
-                        <Camera className="text-gray-500" />
-                        <span className="text-[9px] font-bold text-gray-500 mt-1">Camera</span>
+                        <Camera className="text-gray-400 mb-1" size={20} />
+                        <span className="text-[9px] font-bold text-gray-500 uppercase">Camera</span>
                     </label>
 
-                    <label className="w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded cursor-pointer bg-gray-50 hover:bg-gray-100">
+                    {/* Gallery Button */}
+                    <label className="flex-shrink-0 w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg cursor-pointer bg-gray-50 hover:bg-blue-50 hover:border-blue-300 transition-colors">
                         <input type="file" accept="image/*" multiple onChange={handleFileChange} className="hidden" />
-                        <ImageIcon className="text-gray-400" />
-                        <span className="text-[9px] font-bold text-gray-400 mt-1">Gallery</span>
+                        <ImageIcon className="text-gray-400 mb-1" size={20} />
+                        <span className="text-[9px] font-bold text-gray-500 uppercase">Gallery</span>
                     </label>
                 </div>
             </div>
 
-            <button onClick={handleSubmit} disabled={isUploading} className="w-full bg-slate-900 text-white py-3 rounded font-bold">
-                {isUploading ? 'Saving...' : 'Save'}
+            {/* SAVE BUTTON */}
+            <button 
+                onClick={handleSubmit} 
+                disabled={isUploading} 
+                className={`w-full py-3 rounded-lg font-bold text-sm shadow-md transition-transform active:scale-95 flex items-center justify-center gap-2 ${
+                    isUploading ? 'bg-gray-400 cursor-wait' : 'bg-slate-900 text-white hover:bg-slate-800'
+                }`}
+            >
+                {isUploading ? <RefreshCw className="animate-spin" size={16}/> : <CheckCircle size={16}/>}
+                {isUploading ? 'Saving...' : 'Save Observation'}
             </button>
         </div>
       )}

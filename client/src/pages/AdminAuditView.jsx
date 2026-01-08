@@ -85,7 +85,7 @@ export default function AdminAuditView() {
             </>
           )}
           {audit.status !== 'Pending' && (
-            <button onClick={handleDownload} className="bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 font-bold py-2 px-4 rounded-lg flex items-center gap-2 shadow-sm transition"><Download size={18} /> Excel Report</button>
+            <button onClick={handleDownload} className="bg-white text-gray-700 border border-gray-300 hover:bg-gray-50 font-bold py-2 px-4 rounded-lg flex items-center gap-2 shadow-sm transition"><Download size={18} /> Word Report</button>
           )}
         </div>
       </div>
@@ -97,6 +97,7 @@ export default function AdminAuditView() {
             <thead className="bg-gray-50 border-b border-gray-200">
               <tr className="text-xs font-bold text-gray-500 uppercase">
                 <th className="px-6 py-4 w-12">No</th>
+		<th className="px-6 py-4 w-1/5">Area / Domain</th>
                 <th className="px-6 py-4 w-1/5">Criteria</th>
                 <th className="px-6 py-4 w-24">Compliance</th> {/* NEW COLUMN */}
                 <th className="px-6 py-4 w-32">Risk</th>
@@ -115,6 +116,11 @@ export default function AdminAuditView() {
                   <tr key={index} className="hover:bg-blue-50/20 transition">
                     <td className="px-6 py-4 text-sm font-bold text-gray-400">{item.s_no}</td>
                     
+		    <td className="px-6 py-4">
+		      <div className="font-bold text-gray-700">{item.areas}</div> {/* NEW DATA */}
+                      <div className="text-xs text-gray-500 mt-1">{item.domain}</div>
+                    </td>
+                   
                     <td className="px-6 py-4">
                       <div className="font-medium text-gray-900 text-sm">{item.relevant_criteria}</div>
                       <div className="text-xs text-blue-600 mt-1">{item.applicable_standards}</div>
