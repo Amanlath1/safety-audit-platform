@@ -242,13 +242,14 @@ app.post('/api/audits', uploadCSV.single('csv_file'), async (req, res) => {
     const rows = [];
     
     streamBuffer.pipe(csv()).on('data', d => rows.push(d)).on('end', async () => {
-      for (const r of rows) {
-        await client.query(
-          `INSERT INTO audit_checklist_rules (audit_id, s_no, domain, relevant_criteria, applicable_standards, default_risk_category) 
-           VALUES ($1, $2, $3, $4, $5, $6)`,
-          [auditId, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards, r.risk_category]
-        );
-      }
+	for (const r of rows) {
+  	  await client.query(
+    	    `INSERT INTO audit_checklist_rules (audit_id, s_no, domain, relevant_criteria, applicable_standards, default_risk_category, areas) 
+     	    VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    	    [auditId, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards, r.risk_category, r.areas] // Added r.areas
+  	  );
+	}
+
       await client.query('COMMIT');
       res.json({ message: 'Created', audit_id: auditId });
     });
@@ -359,7 +360,7 @@ app.delete('/api/observation/photo', async (req, res) => {
 
 app.get('/api/audit/:audit_id/checklist', async (req, res) => {
   const result = await pool.query(`
-    SELECT r.rule_id, r.s_no, r.domain, r.relevant_criteria, r.applicable_standards, r.default_risk_category,
+    SELECT r.rule_id, r.s_no, r.domain, r.areas, r.relevant_criteria, r.applicable_standards, r.default_risk_category,
       o.visual_observation, o.risk_category, o.compliance_status, o.ai_analysis_json,
       (SELECT json_agg(op.photo_url) FROM observation_photos op WHERE op.obs_id = o.obs_id) as photos,
       CASE WHEN o.obs_id IS NOT NULL THEN 'completed' ELSE 'pending' END as status
@@ -443,7 +444,7 @@ app.post('/api/audit/:audit_id/complete', async (req, res) => {
 app.get('/api/admin/audit/:audit_id', async (req, res) => {
   const auditRes = await pool.query("SELECT * FROM audits WHERE audit_id = $1", [req.params.audit_id]);
   const obsRes = await pool.query(`
-    SELECT r.s_no, r.domain, r.relevant_criteria, r.applicable_standards,
+    SELECT r.s_no, r.domain, r.areas, r.relevant_criteria, r.applicable_standards,
       o.visual_observation, o.risk_category, o.compliance_status, o.ai_analysis_json,
       (SELECT json_agg(op.photo_url) FROM observation_photos op WHERE op.obs_id = o.obs_id) as photos
     FROM audit_checklist_rules r LEFT JOIN observations o ON r.rule_id = o.rule_id
@@ -451,15 +452,15 @@ app.get('/api/admin/audit/:audit_id', async (req, res) => {
   res.json({ audit: auditRes.rows[0], checklist: obsRes.rows });
 });
 
-// --- UPDATED WORD REPORT (9 Individual Columns) ---
+// --- UPDATED WORD REPORT (10 Columns now including Area) ---
 app.get('/api/report/:audit_id', async (req, res) => {
   try {
     const { audit_id } = req.params;
     
-    // 1. Fetch Data
+    // 1. Fetch Data (Added r.areas to SELECT)
     const auditInfo = await pool.query("SELECT * FROM audits WHERE audit_id = $1", [audit_id]);
     const obsRes = await pool.query(`
-      SELECT r.s_no, r.domain, r.relevant_criteria, r.applicable_standards,
+      SELECT r.s_no, r.domain, r.areas, r.relevant_criteria, r.applicable_standards,
              o.visual_observation, o.risk_category, o.compliance_status, o.ai_analysis_json,
              (SELECT json_agg(photo_url) FROM observation_photos op WHERE op.obs_id = o.obs_id) as photos
       FROM audit_checklist_rules r LEFT JOIN observations o ON r.rule_id = o.rule_id
@@ -467,14 +468,20 @@ app.get('/api/report/:audit_id', async (req, res) => {
 
     const audit = auditInfo.rows[0];
 
-    // 2. Build Document (Landscape Mode)
+    // 2. Build Document
     const doc = new Document({
       sections: [{
         properties: {
           page: {
             size: {
-              orientation: PageOrientation.LANDSCAPE, // Rotates page to fit 9 columns
+              orientation: PageOrientation.LANDSCAPE, 
             },
+            margin: {
+                top: 720, // 0.5 inch
+                right: 720,
+                bottom: 720,
+                left: 720
+            }
           },
         },
         children: [
@@ -491,7 +498,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
             spacing: { after: 200 }
           }),
 
-          // 3. The 9-Column Table
+          // 3. The 10-Column Table
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
@@ -499,15 +506,16 @@ app.get('/api/report/:audit_id', async (req, res) => {
               new TableRow({
                 tableHeader: true,
                 children: [
-                  new TableCell({ children: [new Paragraph({ text: "Domain", bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: "Criteria", bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: "Standards", bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: "Compliant", bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: "Visual Obs", bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: "Risk", bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: "AI Obs", bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: "Action", bold: true })] }),
-                  new TableCell({ children: [new Paragraph({ text: "Evidence", bold: true })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Domain", bold: true, size: 16 })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Area", bold: true, size: 16 })] }), // NEW COLUMN
+                  new TableCell({ children: [new Paragraph({ text: "Criteria", bold: true, size: 16 })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Standards", bold: true, size: 16 })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Status", bold: true, size: 16 })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Visual Obs", bold: true, size: 16 })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Risk", bold: true, size: 16 })] }),
+                  new TableCell({ children: [new Paragraph({ text: "AI Obs", bold: true, size: 16 })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Action", bold: true, size: 16 })] }),
+                  new TableCell({ children: [new Paragraph({ text: "Evidence", bold: true, size: 16 })] }),
                 ],
               }),
 
@@ -523,7 +531,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
                       children: [
                         new ImageRun({
                           data: fs.readFileSync(absPath),
-                          transformation: { width: 90, height: 70 }, // Small thumbnail size
+                          transformation: { width: 80, height: 60 }, // Slightly smaller to fit 10 cols
                         })
                       ],
                       spacing: { after: 50 }
@@ -533,30 +541,37 @@ app.get('/api/report/:audit_id', async (req, res) => {
                 }).filter(p => p !== null);
 
                 // Define Risk Color
-                let riskColor = "000000"; // Black
-                if (row.risk_category === 'Ultra-Critical') riskColor = "800080"; // Purple
-                else if (row.risk_category === 'Critical') riskColor = "FF0000"; // Red
-                else if (row.risk_category === 'Non-Critical') riskColor = "FFA500"; // Orange
+                let riskColor = "000000"; 
+                if (row.risk_category === 'Ultra-Critical') riskColor = "800080"; 
+                else if (row.risk_category === 'Critical') riskColor = "FF0000"; 
+                else if (row.risk_category === 'Non-Critical') riskColor = "FFA500"; 
+
+                // Common Text Size for Data
+                const textSize = 18; // approx 9pt font
 
                 return new TableRow({
                   children: [
-                    new TableCell({ children: [new Paragraph(row.domain || '-')] }),
-                    new TableCell({ children: [new Paragraph(row.relevant_criteria || '-')] }),
-                    new TableCell({ children: [new Paragraph(row.applicable_standards || '-')] }),
+                    new TableCell({ children: [new Paragraph({ text: row.domain || '-', size: textSize })] }),
+                    new TableCell({ children: [new Paragraph({ text: row.areas || '-', size: textSize })] }), // NEW DATA
+                    new TableCell({ children: [new Paragraph({ text: row.relevant_criteria || '-', size: textSize })] }),
+                    new TableCell({ children: [new Paragraph({ text: row.applicable_standards || '-', size: textSize })] }),
                     new TableCell({ children: [new Paragraph({ 
                         text: row.compliance_status || '-', 
                         bold: true, 
+                        size: textSize,
                         color: row.compliance_status === 'No' ? "FF0000" : "008000" 
                     })] }),
-                    new TableCell({ children: [new Paragraph(row.visual_observation || '-')] }),
+                    new TableCell({ children: [new Paragraph({ text: row.visual_observation || '-', size: textSize })] }),
                     new TableCell({ children: [new Paragraph({ 
                         text: row.risk_category || '-', 
                         bold: true, 
+                        size: textSize,
                         color: riskColor 
                     })] }),
-                    new TableCell({ children: [new Paragraph(ai.ai_observation || '-')] }),
+                    new TableCell({ children: [new Paragraph({ text: ai.ai_observation || '-', size: textSize })] }),
                     new TableCell({ children: [new Paragraph({
                         text: ai.remedial_action || '-',
+                        size: textSize,
                         color: "C00000"
                     })] }),
                     new TableCell({ 
