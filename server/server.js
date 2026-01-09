@@ -60,7 +60,6 @@ const storageDisk = multer.diskStorage({
 const uploadImage = multer({ storage: storageDisk });
 
 // --- AI BRAIN (Updated to Handle Compliance Logic) ---
-// --- AI BRAIN (Updated to use Structured Outputs) ---
 async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths) {
   try {
     console.log(`🤖 AI Processing started for #${obsId} (Status: ${compliance})`);
@@ -84,8 +83,7 @@ async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths)
     }
 
     // 2. CONSTRUCT SYSTEM PROMPT
-
-const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expertise in Indian fire safety regulations, including NBC 2016, applicable IS standards, and industry best practices for public assembly occupancies such as cinemas, multiplexes, and malls. You are physically present at the site during the audit.
+    const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expertise in Indian fire safety regulations, including NBC 2016, applicable IS standards, and industry best practices for public assembly occupancies such as cinemas, multiplexes, and malls. You are physically present at the site during the audit.
 
 	DOMAIN: "${rule.domain}"
 	APPLICABLE STANDARD(S): "${rule.applicable_standards}"
@@ -179,6 +177,16 @@ const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expe
     // The result is guaranteed to follow the schema
     const aiResult = JSON.parse(rawContent);
 
+    // --- NEW LOGIC: Override for 'Yes' Compliance ---
+    // If Compliance is 'Yes', we keep the AI observation (so it describes the safe condition),
+    // but we FORCE the validation and action to match the compliant status.
+    if (compliance === 'Yes') {
+        console.log(`✅ Compliance is 'Yes' for #${obsId}. Auto-setting Agreed/Complied.`);
+        aiResult.risk_validation = "Agreed";
+        aiResult.remedial_action = "Complied";
+    }
+    // ------------------------------------------------
+
     console.log(`💾 Saving AI result for #${obsId}...`);
 
     await pool.query(
@@ -192,6 +200,7 @@ const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expe
     console.error("❌ AI Error:", error.message); 
   }
 }
+
 // --- ENDPOINTS ---
 
 app.get('/api/health', (req, res) => res.json({ status: 'Active' }));
@@ -322,7 +331,7 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
     if (isNA) {
         console.log(`⏩ Skipping AI for #${obsId} (Status: NA). Inserting default values.`);
         
-        // Hardcoded AI result for NA
+        // Hardcoded AI result for NA (Kept as usual)
         const naResult = {
             ai_observation: "Under Mall scope",
             risk_validation: "Agreed",
@@ -334,7 +343,7 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
             [naResult, obsId]
         );
     } else {
-        // Run Real AI
+        // Run Real AI (Used for 'No' and 'Yes')
         const ruleRes = await pool.query("SELECT * FROM audit_checklist_rules WHERE rule_id = $1", [rule_id]);
         const allPhotosRes = await pool.query("SELECT photo_url FROM observation_photos WHERE obs_id = $1", [obsId]);
         
