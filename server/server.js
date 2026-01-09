@@ -60,6 +60,7 @@ const storageDisk = multer.diskStorage({
 const uploadImage = multer({ storage: storageDisk });
 
 // --- AI BRAIN (Updated to Handle Compliance Logic) ---
+// --- AI BRAIN (Updated to use Structured Outputs) ---
 async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths) {
   try {
     console.log(`🤖 AI Processing started for #${obsId} (Status: ${compliance})`);
@@ -83,6 +84,7 @@ async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths)
     }
 
     // 2. CONSTRUCT SYSTEM PROMPT
+
 const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expertise in Indian fire safety regulations, including NBC 2016, applicable IS standards, and industry best practices for public assembly occupancies such as cinemas, multiplexes, and malls. You are physically present at the site during the audit.
 
 	DOMAIN: "${rule.domain}"
@@ -122,35 +124,51 @@ const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expe
 	Do NOT use the words or phrases:
 	"image", "photo", "picture", "visible", "seen", "evidence", "based on", "as shown", "appears", "seems"
 
-	OUTPUT FORMAT:
-	Return strictly valid JSON ONLY in the following structure:
-
-	{
-  	  "ai_observation": "Audit-grade observation written in professional fire safety report language.",
-  	  "risk_validation": "Agreed OR Disagreed (Suggested: X)",
-  	  "remedial_action": "Clear, standard-aligned corrective action written as per Indian fire safety norms."
-	}
-
 	QUALITY BENCHMARK:
 	The output must be suitable for direct inclusion into a formal Fire Safety Audit Report for PVR INOX or equivalent organizations without any further editing.`;
 
+    console.log(`⏳ Sending request to OpenAI for #${obsId}...`)
 
-    console.log(`⏳ Sending request to OpenAI for #${obsId}...`);
-
+    // 3. CALL OPENAI WITH STRUCTURED OUTPUTS
     const response = await openai.chat.completions.create({
-      model: "gpt-4o",
+      model: "gpt-4o", // Use a model version that supports Structured Outputs
       messages: [
-        { role: "system", content: "You are a Safety Auditor. Output strictly valid JSON." },
+        { role: "system", content: "You are a Safety Auditor. Analyze the evidence and criteria." },
         { role: "user", content: [
             { type: "text", text: systemPrompt },
             ...imageContent
         ]}
       ],
-      response_format: { type: "json_object" },
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "safety_audit_finding",
+          strict: true,
+          schema: {
+            type: "object",
+            properties: {
+              ai_observation: {
+                type: "string",
+                description: "Audit-grade observation text written in professional fire safety report language."
+              },
+              risk_validation: {
+                type: "string",
+                description: "Validation of the risk level (e.g., 'Agreed' or 'Disagreed (Suggested: X)')."
+              },
+              remedial_action: {
+                type: "string",
+                description: "Clear, standard-aligned corrective action written as per Indian fire safety norms."
+              }
+            },
+            required: ["ai_observation", "risk_validation", "remedial_action"],
+            additionalProperties: false
+          }
+        }
+      },
       max_tokens: 500
     });
 
-    // 3. HANDLE RESPONSE
+    // 4. HANDLE RESPONSE
     const choice = response.choices[0];
     let rawContent = choice.message.content;
 
@@ -158,6 +176,7 @@ const systemPrompt = `You are a Senior Fire & Life Safety Auditor with deep expe
         throw new Error(`OpenAI returned null. Reason: ${choice.finish_reason}`);
     }
 
+    // The result is guaranteed to follow the schema
     const aiResult = JSON.parse(rawContent);
 
     console.log(`💾 Saving AI result for #${obsId}...`);
