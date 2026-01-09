@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Camera, ChevronDown, ChevronUp, CheckCircle, Search, MapPin, LogOut, ArrowLeft, Send, X, Wifi, WifiOff, RefreshCw, Image as ImageIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import imageCompression from 'browser-image-compression';
+// REMOVED: import imageCompression from 'browser-image-compression'; 
 import api from '../api';
 import { saveOfflineObservation, getPendingObservations, deleteOfflineObservation } from '../offlineDB';
 
@@ -91,14 +91,8 @@ export default function AuditorDashboard() {
   const handleObservationSubmit = async (ruleId, observation, risk, compliance, files) => {
     setUploadingId(ruleId);
     
-    // Compress
-    const processedFiles = [];
-    if (files && files.length > 0) {
-      for (const file of files) {
-        const compressed = await imageCompression(file, { maxSizeMB: 0.5, maxWidthOrHeight: 1280, useWebWorker: true });
-        processedFiles.push(compressed);
-      }
-    }
+    // UPDATED: No Compression. Use original files directly.
+    const processedFiles = files || []; 
 
     // 1. OFFLINE MODE
     if (!isOnline) {
