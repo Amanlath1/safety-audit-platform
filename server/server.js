@@ -335,7 +335,7 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
         const naResult = {
             ai_observation: "Under Mall scope",
             risk_validation: "Agreed",
-            remedial_action: "Under Mall scope"
+            remedial_action: "Complied"
         };
         
         await pool.query(

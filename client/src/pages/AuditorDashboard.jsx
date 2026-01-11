@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Camera, ChevronDown, ChevronUp, CheckCircle, Search, MapPin, LogOut, ArrowLeft, Send, X, Wifi, WifiOff, RefreshCw, Image as ImageIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-// REMOVED: import imageCompression from 'browser-image-compression'; 
+// ✅ ENABLED: Import compression library
+import imageCompression from 'browser-image-compression'; 
 import api from '../api';
 import { saveOfflineObservation, getPendingObservations, deleteOfflineObservation } from '../offlineDB';
 
@@ -72,6 +73,7 @@ export default function AuditorDashboard() {
         formData.append('risk_category', item.risk_category);
         formData.append('compliance_status', item.compliance_status);
         if (item.files && item.files.length > 0) {
+          // files are already compressed in offline DB
           item.files.forEach(file => formData.append('site_images', file));
         }
         await api.post('/observation', formData, { headers: { 'Content-Type': 'multipart/form-data' }});
@@ -87,12 +89,43 @@ export default function AuditorDashboard() {
     finally { setIsSyncing(false); }
   };
 
-  // --- SUBMIT HANDLER ---
+  // --- SUBMIT HANDLER (With Compression) ---
   const handleObservationSubmit = async (ruleId, observation, risk, compliance, files) => {
     setUploadingId(ruleId);
     
-    // UPDATED: No Compression. Use original files directly.
-    const processedFiles = files || []; 
+    // ✅ ADDED: Compression Logic
+    let processedFiles = files || [];
+    
+    if (files && files.length > 0) {
+        // Options optimized for slow internet
+        const options = {
+            maxSizeMB: 1,           // Cap file size to 1MB
+            maxWidthOrHeight: 1920, // HD Resolution (Good for evidence)
+            useWebWorker: true,     // Don't freeze UI
+            initialQuality: 0.5,    // 50% Quality as requested
+            fileType: 'image/jpeg'  // Force JPEG (matches backend extension)
+        };
+
+        try {
+            processedFiles = await Promise.all(
+                files.map(async (file) => {
+                    // Skip non-images
+                    if (file.type && !file.type.startsWith('image/')) return file;
+                    try {
+                        const compressedBlob = await imageCompression(file, options);
+                        // Recreate File object to preserve name
+                        return new File([compressedBlob], file.name, { type: compressedBlob.type });
+                    } catch (e) {
+                        console.warn("Compression skipped for one file:", e);
+                        return file; // Fallback to original
+                    }
+                })
+            );
+        } catch (err) {
+            console.error("Batch compression failed:", err);
+            // processedFiles remains as original 'files' on error
+        }
+    }
 
     // 1. OFFLINE MODE
     if (!isOnline) {
@@ -103,7 +136,7 @@ export default function AuditorDashboard() {
           visual_observation: observation,
           risk_category: risk,
           compliance_status: compliance,
-          files: processedFiles,
+          files: processedFiles, // Stores small compressed files
           timestamp: Date.now()
         };
         await saveOfflineObservation(offlineData);
@@ -156,7 +189,7 @@ export default function AuditorDashboard() {
         }
         return item;
       }));
-    } catch (err) { alert("Upload failed."); } 
+    } catch (err) { alert("Upload failed. Try moving to a better network area."); } 
     finally { setUploadingId(null); }
   };
 
@@ -296,7 +329,7 @@ export default function AuditorDashboard() {
   );
 }
 
-// --- UPDATED CHECKLIST ITEM (Supports NA) ---
+// --- CHECKLIST ITEM (Unchanged Logic, just needs to pass data) ---
 function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
   const [isOpen, setIsOpen] = useState(false);
   const [risk, setRisk] = useState(item.risk_category || item.default_risk_category || 'Desirable');
@@ -317,16 +350,13 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
     const isNA = compliance === 'NA';
     const hasPhoto = (item.photos && item.photos.length > 0) || newFiles.length > 0;
     
-    // VALIDATION LOGIC
+    // VALIDATION
     if (!isNA) {
-        // Strict validation for Yes/No
         if (!obs || !compliance || !hasPhoto) return alert("Observation, Compliance, and Photo are mandatory.");
     } else {
-        // Loose validation for NA
         if (!compliance) return alert("Compliance Status is mandatory.");
     }
     
-    // Default observation text if NA and empty
     const finalObs = (isNA && !obs) ? "Not Applicable" : obs;
 
     onSubmit(item.rule_id, finalObs, risk, compliance, newFiles);
@@ -346,18 +376,17 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
 
   const getImageUrl = (path) => path.startsWith('blob:') ? path : `${api.defaults.baseURL.replace('/api', '')}/${path}`;
 
-  // Helper for button styling
   const getComplianceStyle = (c) => {
       if (compliance !== c) return 'bg-white text-gray-600 hover:bg-gray-50';
       if (c === 'Yes') return 'bg-green-600 text-white border-green-600 shadow-md';
       if (c === 'No') return 'bg-red-600 text-white border-red-600 shadow-md';
-      if (c === 'NA') return 'bg-gray-600 text-white border-gray-600 shadow-md'; // Grey for NA
+      if (c === 'NA') return 'bg-gray-600 text-white border-gray-600 shadow-md';
   };
 
   return (
     <div className={`bg-white rounded shadow-sm border ${item.status === 'completed' ? 'border-green-500' : 'border-gray-200'}`}>
       
-      {/* 1. Header (Always Visible) */}
+      {/* Header */}
       <div onClick={() => setIsOpen(!isOpen)} className="p-4 flex justify-between items-start cursor-pointer hover:bg-gray-50 transition">
         <div className="flex gap-3">
             <div className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${item.status==='completed'?'bg-green-500 text-white':'bg-gray-200 text-gray-600'}`}>
@@ -371,11 +400,11 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
         {isOpen ? <ChevronUp size={20} className="text-gray-400"/> : <ChevronDown size={20} className="text-gray-400"/>}
       </div>
 
-      {/* 2. Expanded Form */}
+      {/* Expanded Form */}
       {isOpen && (
         <div className="p-4 pt-0 space-y-4 animate-in fade-in slide-in-from-top-2 duration-200">
             
-            {/* AREA & STANDARD INFO */}
+            {/* Info */}
             <div className="flex flex-col sm:flex-row gap-2">
                 <div className="bg-blue-50 p-2 text-xs text-blue-800 rounded border border-blue-100 flex-1">
                     <strong>Standard:</strong> {item.applicable_standards}
@@ -385,7 +414,7 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
                 </div>
             </div>
             
-            {/* COMPLIANCE BUTTONS (Included NA) */}
+            {/* Compliance */}
             <div>
                 <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Compliance Status</label>
                 <div className="flex gap-2">
@@ -401,7 +430,7 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
                 </div>
             </div>
 
-            {/* RISK BUTTONS */}
+            {/* Risk */}
             <div>
                 <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Risk Level</label>
                 <div className="grid grid-cols-2 gap-2">
@@ -421,7 +450,7 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
                 </div>
             </div>
 
-            {/* OBSERVATION INPUT */}
+            {/* Observation */}
             <div>
                 <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Observation {compliance==='NA' ? '(Optional)' : ''}</label>
                 <textarea 
@@ -433,11 +462,11 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
                 />
             </div>
 
-            {/* EVIDENCE PHOTOS */}
+            {/* Photos */}
             <div>
                 <label className="block text-[10px] font-bold text-gray-500 uppercase mb-1 tracking-wider">Evidence Photos {compliance==='NA' ? '(Optional)' : ''}</label>
                 <div className="flex gap-2 overflow-x-auto py-2 px-1">
-                    {/* Display Existing Photos */}
+                    {/* Existing */}
                     {(item.photos || []).map((url, i) => (
                         <div key={url} className="relative flex-shrink-0 w-20 h-20 group">
                             <img 
@@ -455,7 +484,7 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
                         </div>
                     ))}
                     
-                    {/* Display New Previews */}
+                    {/* New Previews */}
                     {previews.map((url, i) => (
                         <div key={i} className="relative flex-shrink-0 w-20 h-20">
                             <img src={url} className="w-full h-full object-cover rounded-lg border-2 border-blue-500 shadow-sm" alt="new" />
@@ -468,14 +497,14 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
                         </div>
                     ))}
 
-                    {/* Camera Button */}
+                    {/* Camera */}
                     <label className="flex-shrink-0 w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg cursor-pointer bg-gray-50 hover:bg-blue-50 hover:border-blue-300 transition-colors">
                         <input type="file" accept="image/*" capture="environment" onChange={handleFileChange} className="hidden" />
                         <Camera className="text-gray-400 mb-1" size={20} />
                         <span className="text-[9px] font-bold text-gray-500 uppercase">Camera</span>
                     </label>
 
-                    {/* Gallery Button */}
+                    {/* Gallery */}
                     <label className="flex-shrink-0 w-20 h-20 flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-lg cursor-pointer bg-gray-50 hover:bg-blue-50 hover:border-blue-300 transition-colors">
                         <input type="file" accept="image/*" multiple onChange={handleFileChange} className="hidden" />
                         <ImageIcon className="text-gray-400 mb-1" size={20} />
@@ -484,7 +513,7 @@ function ChecklistItem({ item, onSubmit, onDeletePhoto, isUploading, onZoom }) {
                 </div>
             </div>
 
-            {/* SAVE BUTTON */}
+            {/* Save Button */}
             <button 
                 onClick={handleSubmit} 
                 disabled={isUploading} 
