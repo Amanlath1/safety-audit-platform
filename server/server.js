@@ -25,7 +25,12 @@ const openai = new OpenAI({
 
 // Middleware
 app.use(cors());
-app.use(express.json());
+
+/** * UPDATED: Increased limits to prevent "PayloadTooLargeError" 
+ * This handles the text-based data sent in the request body.
+ */
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // Serve 'uploads' folder using ABSOLUTE path
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -42,7 +47,10 @@ const pool = new Pool({
 // --- MULTER CONFIGURATION ---
 
 const storageMem = multer.memoryStorage();
-const uploadCSV = multer({ storage: storageMem });
+const uploadCSV = multer({ 
+    storage: storageMem,
+    limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit for CSVs
+});
 
 const uploadsDir = path.join(__dirname, 'uploads');
 const storageDisk = multer.diskStorage({
@@ -57,7 +65,14 @@ const storageDisk = multer.diskStorage({
     cb(null, 'site_image-' + uniqueSuffix + '.jpg');
   }
 });
-const uploadImage = multer({ storage: storageDisk });
+
+/** * UPDATED: Increased Multer file size limit 
+ * This ensures individual image files don't trigger the error.
+ */
+const uploadImage = multer({ 
+    storage: storageDisk,
+    limits: { fileSize: 50 * 1024 * 1024 } // 50MB limit
+});
 
 // --- AI BRAIN (Updated to Handle Compliance Logic) ---
 async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths) {
@@ -178,14 +193,11 @@ async function runAIAnalysis(obsId, rule, userObs, risk, compliance, imagePaths)
     const aiResult = JSON.parse(rawContent);
 
     // --- NEW LOGIC: Override for 'Yes' Compliance ---
-    // If Compliance is 'Yes', we keep the AI observation (so it describes the safe condition),
-    // but we FORCE the validation and action to match the compliant status.
     if (compliance === 'Yes') {
         console.log(`✅ Compliance is 'Yes' for #${obsId}. Auto-setting Agreed/Complied.`);
         aiResult.risk_validation = "Agreed";
         aiResult.remedial_action = "Complied";
     }
-    // ------------------------------------------------
 
     console.log(`💾 Saving AI result for #${obsId}...`);
 
@@ -283,15 +295,12 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
 
     // 1. Validation Logic
     if (isNA) {
-        // If NA, default observation text if missing
         if (!visual_observation) visual_observation = "Not Applicable";
     } else {
-        // Strict Validation for Normal Cases
         if (!visual_observation || !risk_category || !compliance_status) {
             return res.status(400).json({ error: "Observation, Risk Category, and Compliance Status are mandatory." });
         }
         
-        // Photo Validation
         const photoCountResult = await pool.query(
           "SELECT COUNT(*) FROM observation_photos op JOIN observations o ON op.obs_id = o.obs_id WHERE o.audit_id = $1 AND o.rule_id = $2", 
           [audit_id, rule_id]
@@ -305,7 +314,6 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
 
     await client.query('BEGIN');
     
-    // 2. Insert Observation
     const obsRes = await client.query(`
       INSERT INTO observations (audit_id, rule_id, visual_observation, risk_category, compliance_status) 
       VALUES ($1, $2, $3, $4, $5)
@@ -318,7 +326,6 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
     );
     const obsId = obsRes.rows[0].obs_id;
 
-    // 3. Save Photos (if any)
     const savedPaths = [];
     for (const file of (req.files || [])) {
       const p = `uploads/${path.basename(file.path)}`;
@@ -327,23 +334,18 @@ app.post('/api/observation', uploadImage.array('site_images', 5), async (req, re
     }
     await client.query('COMMIT');
 
-    // 4. AI Logic
     if (isNA) {
         console.log(`⏩ Skipping AI for #${obsId} (Status: NA). Inserting default values.`);
-        
-        // Hardcoded AI result for NA (Kept as usual)
         const naResult = {
             ai_observation: "Under Mall scope",
             risk_validation: "Agreed",
             remedial_action: "Complied"
         };
-        
         await pool.query(
             "UPDATE observations SET ai_analysis_json = $1 WHERE obs_id = $2", 
             [naResult, obsId]
         );
     } else {
-        // Run Real AI (Used for 'No' and 'Yes')
         const ruleRes = await pool.query("SELECT * FROM audit_checklist_rules WHERE rule_id = $1", [rule_id]);
         const allPhotosRes = await pool.query("SELECT photo_url FROM observation_photos WHERE obs_id = $1", [obsId]);
         
@@ -480,12 +482,10 @@ app.get('/api/admin/audit/:audit_id', async (req, res) => {
   res.json({ audit: auditRes.rows[0], checklist: obsRes.rows });
 });
 
-// --- UPDATED WORD REPORT (10 Columns now including Area) ---
+// --- UPDATED WORD REPORT ---
 app.get('/api/report/:audit_id', async (req, res) => {
   try {
     const { audit_id } = req.params;
-    
-    // 1. Fetch Data
     const auditInfo = await pool.query("SELECT * FROM audits WHERE audit_id = $1", [audit_id]);
     const obsRes = await pool.query(`
       SELECT r.s_no, r.domain, r.areas, r.relevant_criteria, r.applicable_standards,
@@ -496,20 +496,12 @@ app.get('/api/report/:audit_id', async (req, res) => {
 
     const audit = auditInfo.rows[0];
 
-    // 2. Build Document
     const doc = new Document({
       sections: [{
         properties: {
           page: {
-            size: {
-              orientation: PageOrientation.LANDSCAPE, 
-            },
-            margin: {
-                top: 720, // 0.5 inch
-                right: 720,
-                bottom: 720,
-                left: 720
-            }
+            size: { orientation: PageOrientation.LANDSCAPE },
+            margin: { top: 720, right: 720, bottom: 720, left: 720 }
           },
         },
         children: [
@@ -526,16 +518,14 @@ app.get('/api/report/:audit_id', async (req, res) => {
             spacing: { after: 200 }
           }),
 
-          // 3. The 10-Column Table
           new Table({
             width: { size: 100, type: WidthType.PERCENTAGE },
             rows: [
-              // --- HEADER ROW ---
               new TableRow({
                 tableHeader: true,
                 children: [
                   new TableCell({ children: [new Paragraph({ text: "Domain", bold: true, size: 16 })] }),
-                  new TableCell({ children: [new Paragraph({ text: "Area", bold: true, size: 16 })] }), // NEW COLUMN
+                  new TableCell({ children: [new Paragraph({ text: "Area", bold: true, size: 16 })] }),
                   new TableCell({ children: [new Paragraph({ text: "Criteria", bold: true, size: 16 })] }),
                   new TableCell({ children: [new Paragraph({ text: "Standards", bold: true, size: 16 })] }),
                   new TableCell({ children: [new Paragraph({ text: "Status", bold: true, size: 16 })] }),
@@ -547,11 +537,8 @@ app.get('/api/report/:audit_id', async (req, res) => {
                 ],
               }),
 
-              // --- DATA ROWS ---
               ...obsRes.rows.map(row => {
                 const ai = row.ai_analysis_json || {};
-                
-                // Prepare Photos
                 const photoElements = (row.photos || []).map(photoUrl => {
                   const absPath = path.join(__dirname, photoUrl);
                   if (fs.existsSync(absPath)) {
@@ -559,7 +546,7 @@ app.get('/api/report/:audit_id', async (req, res) => {
                       children: [
                         new ImageRun({
                           data: fs.readFileSync(absPath),
-                          transformation: { width: 80, height: 60 }, // Slightly smaller to fit 10 cols
+                          transformation: { width: 80, height: 60 },
                         })
                       ],
                       spacing: { after: 50 }
@@ -568,19 +555,17 @@ app.get('/api/report/:audit_id', async (req, res) => {
                   return null;
                 }).filter(p => p !== null);
 
-                // Define Risk Color
                 let riskColor = "000000"; 
                 if (row.risk_category === 'Ultra-Critical') riskColor = "800080"; 
                 else if (row.risk_category === 'Critical') riskColor = "FF0000"; 
                 else if (row.risk_category === 'Non-Critical') riskColor = "FFA500"; 
 
-                // Common Text Size for Data
-                const textSize = 18; // approx 9pt font
+                const textSize = 18;
 
                 return new TableRow({
                   children: [
                     new TableCell({ children: [new Paragraph({ text: row.domain || '-', size: textSize })] }),
-                    new TableCell({ children: [new Paragraph({ text: row.areas || '-', size: textSize })] }), // NEW DATA
+                    new TableCell({ children: [new Paragraph({ text: row.areas || '-', size: textSize })] }),
                     new TableCell({ children: [new Paragraph({ text: row.relevant_criteria || '-', size: textSize })] }),
                     new TableCell({ children: [new Paragraph({ text: row.applicable_standards || '-', size: textSize })] }),
                     new TableCell({ children: [new Paragraph({ 

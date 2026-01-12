@@ -99,12 +99,12 @@ export default function AuditorDashboard() {
     if (files && files.length > 0) {
         // Options optimized for slow internet
         const options = {
-            maxSizeMB: 1,           // Cap file size to 1MB
-            maxWidthOrHeight: 1920, // HD Resolution (Good for evidence)
-            useWebWorker: true,     // Don't freeze UI
-            initialQuality: 0.5,    // 50% Quality as requested
-            fileType: 'image/jpeg'  // Force JPEG (matches backend extension)
-        };
+    	  maxSizeMB: 0.2,          // UPDATED: Cap file size to 0.2MB (200KB)
+    	  maxWidthOrHeight: 1280, // Reduced resolution slightly to help reach the 200KB target
+    	  useWebWorker: true,     // Keeps the UI responsive during compression
+    	  initialQuality: 0.6,    // Starting quality level
+    	  fileType: 'image/jpeg'  // Ensures the output is a compressed JPEG
+	};
 
         try {
             processedFiles = await Promise.all(
