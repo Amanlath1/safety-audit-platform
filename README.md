@@ -66,7 +66,7 @@ CREATE TABLE public.users (
     is_active BOOLEAN DEFAULT TRUE
 );
 
--- 2. Audits Table (The Inspection Header)
+-- 2. Audits Table
 CREATE TABLE public.audits (
     audit_id SERIAL PRIMARY KEY,
     site_name VARCHAR(100) NOT NULL,
@@ -82,7 +82,7 @@ CREATE TABLE public.audit_auditors (
     PRIMARY KEY (audit_id, user_id)
 );
 
--- 4. Checklist Rules (Includes the new 'areas' column)
+-- 4. Checklist Rules
 CREATE TABLE public.audit_checklist_rules (
     rule_id SERIAL PRIMARY KEY,
     audit_id INT REFERENCES public.audits(audit_id) ON DELETE CASCADE,
@@ -91,21 +91,18 @@ CREATE TABLE public.audit_checklist_rules (
     relevant_criteria TEXT,
     applicable_standards TEXT,
     default_risk_category VARCHAR(20),
-    areas TEXT  -- ✅ Verified from your backup
+    areas TEXT
 );
 
--- 5. Observations (Includes Compliance Status)
+-- 5. Observations
 CREATE TABLE public.observations (
     obs_id SERIAL PRIMARY KEY,
     audit_id INT REFERENCES public.audits(audit_id) ON DELETE CASCADE,
     rule_id INT REFERENCES public.audit_checklist_rules(rule_id),
-    
     visual_observation TEXT,
-    compliance_status VARCHAR(10) CHECK (compliance_status IN ('Yes', 'No')),
+    compliance_status VARCHAR(10) CHECK (compliance_status IN ('Yes', 'No', 'NA')),
     risk_category VARCHAR(20) CHECK (risk_category IN ('Desirable', 'Non-Critical', 'Critical', 'Ultra-Critical')),
-    
     ai_analysis_json JSONB,
-    
     UNIQUE(audit_id, rule_id)
 );
 
@@ -116,6 +113,27 @@ CREATE TABLE public.observation_photos (
     photo_url TEXT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- =============================================
+-- PERFORMANCE INDEXES (ADDED FOR SCALABILITY)
+-- =============================================
+
+-- Speed up loading the checklist for a specific audit
+CREATE INDEX idx_rules_audit_id ON public.audit_checklist_rules(audit_id);
+
+-- Speed up dashboard views and observation lookups
+CREATE INDEX idx_obs_audit_id ON public.observations(audit_id);
+CREATE INDEX idx_obs_rule_id ON public.observations(rule_id);
+
+-- Speed up photo gallery rendering for observations
+CREATE INDEX idx_photos_obs_id ON public.observation_photos(obs_id);
+
+-- Speed up the Admin Dashboard query that filters by status or site name
+CREATE INDEX idx_audits_status ON public.audits(status);
+CREATE INDEX idx_audits_site_name ON public.audits(site_name);
+
+-- Optimization: Updates query statistics after creating indexes
+ANALYZE;
 ```
 ### 4. Backend Configuration
 Create a `.env` file in the `server/` directory to store secrets. **Do not push this file to GitHub.**
