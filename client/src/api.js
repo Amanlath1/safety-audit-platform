@@ -2,7 +2,7 @@ import axios from 'axios';
 
 const api = axios.create({
   baseURL: '/api',
-  timeout: 120000, // 2 Minutes (Wait longer for slow uploads)
+  timeout: 30000, // 30 seconds — long enough for compressed uploads, short enough to trigger offline fallback quickly
 });
 
 export default api;
